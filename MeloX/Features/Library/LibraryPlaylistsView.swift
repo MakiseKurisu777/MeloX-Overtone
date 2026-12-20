@@ -37,6 +37,9 @@ struct LibraryPlaylistsView: View {
         let playlists = displayedPlaylists
         List {
             if grid {
+                #if CLARIA_PAD18
+                PadLibraryRows(items: playlists) { gridCard($0) }
+                #else
                 ForEach(0..<((playlists.count + 1) / 2), id: \.self) { row in
                     HStack(alignment: .top, spacing: 12) {
                         gridCard(playlists[2 * row])
@@ -46,6 +49,7 @@ struct LibraryPlaylistsView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(.init(top: 4, leading: 20, bottom: 16, trailing: 20))
                 }
+                #endif
             } else {
                 ForEach(playlists) { playlist in
                     NavigationLink(value: MusicRoute.playlist(playlist)) {
@@ -85,7 +89,7 @@ struct LibraryPlaylistsView: View {
                 }
                 .tint(.primary)
             }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     LibraryLayoutPicker(grid: $grid)
@@ -207,7 +211,11 @@ struct LibraryPlaylistsView: View {
 
     private func artwork(_ playlist: Playlist) -> some View {
         let fallback = playlist.id == library.likedPlaylistID ? library.favoriteSongs.first?.album?.artworkURL : nil
+        #if CLARIA_PAD18
+        return ArtworkImage(url: playlist.artworkURL ?? fallback, cornerRadius: grid ? 12 : 6)
+        #else
         return ArtworkImage(url: playlist.artworkURL ?? fallback, cornerRadius: 6)
+        #endif
     }
 
     private func details(_ playlist: Playlist) -> some View {
@@ -260,3 +268,29 @@ struct LibraryPlaylistsView: View {
         }
     }
 }
+
+#if CLARIA_PAD18
+// Keep the existing List row lifecycle, index and actions while adapting the number of tiles.
+struct PadLibraryRows<Item: Identifiable, Cell: View>: View {
+    let items: [Item]
+    @ViewBuilder let cell: (Item) -> Cell
+    @Environment(\.pad18RootWidth) private var rootWidth
+    @Environment(\.pad18DetailWidth) private var detailWidth
+    @ScaledMetric(relativeTo: .headline) private var minimum: CGFloat = 158
+    var body: some View {
+        let layout = Pad18Grid(width: detailWidth, root: rootWidth > 0 ? rootWidth : detailWidth)
+        let columns = layout.fitting(minimum)
+        ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
+            HStack(alignment: .top, spacing: layout.gap) {
+                ForEach(items[start..<min(start + columns, items.count)]) { item in cell(item) }
+                ForEach(0..<max(0, start + columns - items.count), id: \.self) { _ in
+                    Color.clear.frame(maxWidth: .infinity).accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden)
+            .listRowInsets(.init(top: 6, leading: layout.margin, bottom: 14, trailing: layout.margin))
+        }
+    }
+}
+#endif

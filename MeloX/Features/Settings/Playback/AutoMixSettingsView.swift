@@ -16,14 +16,12 @@ struct AutoMixSettingsView: View {
                         set: { player.setAutoMixEnabled($0) }
                     )
                 )
-                .id("ui.settings.automix.enabled")
 
                 Picker("ui.settings.automix.transition_mode", selection: $preferences.mode) {
                     ForEach(AutoMixMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
-                .id("ui.settings.automix.transition_mode")
             } header: {
                 Text("ui.settings.automix.section.mode")
             } footer: {
@@ -40,7 +38,6 @@ struct AutoMixSettingsView: View {
                             Text(bars.title).tag(bars)
                         }
                     }
-                    .id("ui.settings.automix.transition_length")
 
                     Picker(
                         "ui.settings.automix.previous_end_position",
@@ -51,13 +48,11 @@ struct AutoMixSettingsView: View {
                             Text(timing.title).tag(timing)
                         }
                     }
-                    .id("ui.settings.automix.previous_end_position")
 
                     Toggle(
                         "ui.settings.automix.match_tempo",
                         isOn: $preferences.tempoMatchingEnabled
                     )
-                    .id("ui.settings.automix.match_tempo")
 
                     if preferences.tempoMatchingEnabled {
                         valueSlider(
@@ -76,14 +71,12 @@ struct AutoMixSettingsView: View {
                                         .locale(L10n.locale)
                                 ) + "%"
                         )
-                        .id("ui.settings.automix.maximum_tempo_adjustment")
                     }
 
                     Toggle(
                         "ui.settings.automix.skip_quiet_opening",
                         isOn: $preferences.skipsQuietOpening
                     )
-                    .id("ui.settings.automix.skip_quiet_opening")
 
                     valueSlider(
                         title: L10n.string("ui.settings.automix.minimum_confidence"),
@@ -95,13 +88,11 @@ struct AutoMixSettingsView: View {
                         valueText:
                             L10n.percent(preferences.minimumAnalysisConfidence)
                     )
-                    .id("ui.settings.automix.minimum_confidence")
 
                     Toggle(
                         "ui.settings.automix.analyze_streaming",
                         isOn: $preferences.analyzesStreamingTracks
                     )
-                    .id("ui.settings.automix.analyze_streaming")
                 } header: {
                     Text("ui.settings.automix.section.smart_analysis")
                 } footer: {
@@ -122,7 +113,6 @@ struct AutoMixSettingsView: View {
                         valueText:
                             L10n.format("ui.common.seconds_decimal", preferences.fixedDuration)
                     )
-                    .id("ui.settings.automix.crossfade_duration")
                 }
 
                 valueSlider(
@@ -132,14 +122,12 @@ struct AutoMixSettingsView: View {
                     step: 5,
                     valueText: L10n.format("ui.common.seconds", Int(preferences.preloadLeadTime))
                 )
-                .id("ui.settings.automix.preload_lead_time")
 
                 Picker("ui.settings.automix.fade_curve", selection: $preferences.fadeCurve) {
                     ForEach(AutoMixFadeCurve.allCases) { curve in
                         Text(curve.title).tag(curve)
                     }
                 }
-                .id("ui.settings.automix.fade_curve")
             } header: {
                 Text("ui.settings.playback.section.playback")
             } footer: {
@@ -162,7 +150,6 @@ struct AutoMixSettingsView: View {
                             Text(behavior.title).tag(behavior)
                         }
                     }
-                    .id("ui.settings.automix.analysis_unavailable")
                 } header: {
                     Text("ui.settings.automix.section.failure_strategy")
                 } footer: {

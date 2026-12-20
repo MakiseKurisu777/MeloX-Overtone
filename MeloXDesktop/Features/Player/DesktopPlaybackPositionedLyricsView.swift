@@ -37,16 +37,7 @@ struct DesktopPlaybackPositionedLyricsView: View {
         }
     }
 
-    @ViewBuilder private var lyrics: some View {
-        if model.settings.usesMelismaRenderer, !model.lyrics.lyrics.isEmpty {
-            MelismaLyricsSurface(lines: model.lyrics.lyrics, player: model.player, settings: model.settings,
-                                 active: isActive && isPresented, foreground: foregroundColor, allowsBlur: allowsLyricBlur)
-        } else {
-            legacyLyrics
-        }
-    }
-
-    private var legacyLyrics: some View {
+    private var lyrics: some View {
         DesktopLyricsScrollView(
             compact: compact,
             allowsLyricBlur: allowsLyricBlur,

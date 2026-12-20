@@ -9,32 +9,35 @@ struct LibraryDownloadsView: View {
     @Environment(\.locale) private var locale
     @AppStorage("library.downloads.sort") private var sort: LibrarySongSort = .added
 
+    @State private var previousIndex: LibrarySongIndex?
+    @State private var previousQuery = ""
+    @State private var previousSort: LibrarySongSort?
+
     var body: some View {
         let query = normalizedLibrarySearchQuery(searchQuery)
         let request = LibrarySongIndex.Request(favorites: [], favoriteDates: [:], downloads: downloads.downloads,
                                               filter: .downloaded, sort: sort, query: query, locale: locale)
-        let index = library.downloadIndex.value(for: request)
+        // Keep the last matching sections visible while a completed transfer updates the index.
+        let fallback = previousQuery == query && previousSort == sort && !downloads.downloads.isEmpty
+            ? previousIndex : nil
+        let index = library.downloadIndex.value(for: request) ?? fallback
         let songs = index?.songs ?? []
-        let active = filterMusicCollectionTracks(Array(downloads.activeSongs.values), query: query)
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let active = filterMusicCollectionTracks(downloads.orderedEntries.map(\.song), query: query)
+            .compactMap { downloads.activeDownloads[$0.id] }
 
         List {
+            if !active.isEmpty {
+                Section("ui.downloads.active") {
+                    DownloadStatusLine()
+                    ForEach(active) { entry in
+                        ActiveDownloadRow(entry: entry)
+                            .songSwipeActions(entry.song, removal: .download)
+                    }
+                }
+            }
             if !songs.isEmpty {
                 SongListPlaybackActions { shuffled in
                     Task { await player.playAll(songs, shuffled: shuffled) }
-                }
-            }
-            if !active.isEmpty {
-                Section("ui.downloads.active") {
-                    ForEach(active) { song in
-                        VStack(alignment: .leading, spacing: 4) {
-                            TrackRowView(song: song, showsArtwork: true)
-                            if let fraction = downloads.activeDownloads[song.id]?.fractionCompleted {
-                                ProgressView(value: fraction)
-                            }
-                        }
-                        .songSwipeActions(song, removal: .download)
-                    }
                 }
             }
             ForEach(index?.sections ?? []) { section in
@@ -49,7 +52,7 @@ struct LibraryDownloadsView: View {
                 } header: {
                     if !section.title.isEmpty { Text(section.title).font(.headline).foregroundStyle(.primary) }
                 }
-                .sectionIndexLabel(section.title.isEmpty ? nil : section.title)
+                .adaptiveIndexLabel(section.title.isEmpty ? nil : section.title)
             }
             if !songs.isEmpty {
                 Text(query.isEmpty
@@ -62,7 +65,7 @@ struct LibraryDownloadsView: View {
         }
         .listStyle(.plain)
         .listSectionSpacing(4)
-        .listSectionIndexVisibility(sort == .added ? .hidden : .visible)
+        .adaptiveListIndex((index?.sections ?? []).map(\.title), visible: sort != .added)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 NavigationLink {
@@ -86,6 +89,10 @@ struct LibraryDownloadsView: View {
             await library.downloadIndex.load(request, isBrowsing: query.isEmpty) {
                 try await LibrarySongIndex.build(request)
             }
+            guard !Task.isCancelled, let updated = library.downloadIndex.value(for: request) else { return }
+            previousQuery = request.query
+            previousSort = request.sort
+            previousIndex = updated
         }
         .overlay {
             if songs.isEmpty && active.isEmpty {

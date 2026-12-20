@@ -42,7 +42,7 @@ struct PlaylistTrackList: View {
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, minHeight: 180)
         } else {
-            ForEach(tracks.enumerated(), id: \.element.id) { index, song in
+            ForEach(tracks.indices.lazy.map { (offset: $0, element: tracks[$0]) }, id: \.element.id) { index, song in
                 PlaylistTrackRow(
                     song: song,
                     tracks: tracks,
@@ -214,8 +214,10 @@ private struct PlaylistTrackRow: View {
                         }
                     }
 
-                    SongDetailMenuActions { section in
-                        openMusicRoute(.song(song, section: section))
+                    Button {
+                        openMusicRoute(.song(song))
+                    } label: {
+                        Label("ui.song.credits.title", systemImage: "info.circle")
                     }
 
                     Button {

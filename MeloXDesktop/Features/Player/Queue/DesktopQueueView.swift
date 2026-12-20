@@ -153,7 +153,7 @@ struct DesktopQueueView: View {
             Button(actionTitle, action: action)
                 .buttonStyle(.plain)
                 .font(metrics.clearFont)
-                .foregroundStyle(model.settings.accent.color)
+                .foregroundStyle(.red)
                 .disabled(isActionDisabled)
         }
         .padding(.horizontal, metrics.headerHorizontalPadding)
@@ -223,7 +223,7 @@ struct DesktopQueueView: View {
         guard metrics.usesProminentSelection else {
             return .primary.opacity(isSelected ? 0.15 : 0.07)
         }
-        return isSelected ? model.settings.accent.color : .primary.opacity(0.10)
+        return isSelected ? .red : .primary.opacity(0.10)
     }
 
     private var rowSeparatorColor: Color {

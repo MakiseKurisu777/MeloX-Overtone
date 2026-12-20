@@ -2,6 +2,9 @@ import AVFoundation
 import MediaPlayer
 import Observation
 import UIKit
+#if CLARIA_PAD18
+import os
+#endif
 
 @MainActor
 final class NowPlayingSession {
@@ -26,6 +29,11 @@ final class NowPlayingSession {
     private let library: LibraryStore
     private var favoriteObservation: Task<Void, Never>?
     private var favoriteTarget: Any?
+    #if CLARIA_PAD18
+    private var systemPlaybackClock: PlaybackTimelineClock?
+    private var systemWantsPlayback: Bool?
+    private static let signposter = OSSignposter(subsystem: "com.aritxonly.MeloX", category: "Pad18Playback")
+    #endif
 
     private var nowPlayingCenter: MPNowPlayingInfoCenter {
         .default()
@@ -41,7 +49,7 @@ final class NowPlayingSession {
         self.library = library
         installRemoteCommands()
         motionPreferenceObservation = Task { [weak self, settings] in
-            for await _ in Observations({ settings.motionArtworkEnabled }) {
+            await observeValues({ (settings.motionArtworkEnabled, settings.lockMotionArtworkEnabled) }) { _ in
                 guard !Task.isCancelled else { return }
                 self?.synchronizeMotionArtwork()
             }
@@ -70,10 +78,15 @@ final class NowPlayingSession {
     ) {
         let sameSong = representedSongID == song.id && !song.isPodcastProgram
         let animatedInfo = sameSong ? nowPlayingInfo.filter {
-            MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains($0.key)
+            guard #available(iOS 26, *) else { return false }
+            return MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains($0.key)
         } : [:]
         eligibleMotionSongID = song.id > 0 && !song.isPodcastProgram ? song.id : nil
         representedSongID = song.id
+        #if CLARIA_PAD18
+        systemPlaybackClock = nil
+        systemWantsPlayback = nil
+        #endif
         configureFavoriteCommand(for: song)
         artworkTask?.cancel()
         let metadata = NowPlayingLyricsFormatter.metadata(
@@ -111,7 +124,7 @@ final class NowPlayingSession {
         }
         nowPlayingInfo.merge(animatedInfo) { _, new in new }
         synchronizeMotionArtwork()
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        publishNowPlayingInfo()
         loadArtwork(from: song.album?.artworkURL, songID: song.id)
     }
 
@@ -137,9 +150,48 @@ final class NowPlayingSession {
 
         nowPlayingInfo[MPMediaItemPropertyTitle] = metadata.title
         nowPlayingInfo[MPMediaItemPropertyArtist] = metadata.subtitle
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        publishNowPlayingInfo()
     }
 
+    #if CLARIA_PAD18
+    func updatePad18Playback(
+        position: TimeInterval,
+        duration: TimeInterval,
+        rate: Double,
+        isWaitingToPlay: Bool,
+        at date: Date,
+        forceAnchor: Bool
+    ) {
+        guard representedSongID != nil else { return }
+        let duration = duration.isFinite ? max(duration, 0) : 0
+        let rate = rate.isFinite ? max(rate, 0) : 0
+        let isPlaying = rate > 0
+        let wantsPlayback = isPlaying || isWaitingToPlay
+        let previousRate = nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] as? Double
+        var clock = systemPlaybackClock ?? PlaybackTimelineClock()
+        // MediaPlayer extrapolates elapsed time from the last published
+        // position and rate. Correct drift without republishing every tick.
+        let hasDrifted = abs(clock.position(at: date, duration: duration) - position) >= 0.5
+        if systemPlaybackClock == nil || forceAnchor || hasDrifted
+            || nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] as? Double != duration
+            || previousRate != rate {
+            clock.reanchor(to: position, rate: rate, at: date)
+            systemPlaybackClock = clock
+            nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration
+            nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = rate
+            nowPlayingInfo[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
+            publishNowPlayingInfo()
+        }
+        if previousRate.map({ $0 > 0 }) != isPlaying {
+            nowPlayingCenter.playbackState = isPlaying ? .playing : .paused
+        }
+        if systemWantsPlayback != wantsPlayback {
+            systemWantsPlayback = wantsPlayback
+            commandCenter.playCommand.isEnabled = !wantsPlayback
+            commandCenter.pauseCommand.isEnabled = wantsPlayback
+        }
+    }
+    #else
     func updatePlayback(
         position: TimeInterval,
         duration: TimeInterval,
@@ -157,11 +209,36 @@ final class NowPlayingSession {
         commandCenter.playCommand.isEnabled = !wantsPlayback
         commandCenter.pauseCommand.isEnabled = wantsPlayback
     }
+    #endif
+
+    private func publishNowPlayingInfo() {
+        #if CLARIA_PAD18
+        let started = PadLog.now()
+        PadMonitor.count("systemPublish")
+        defer { PadMonitor.cost("systemPublish",from:started) }
+        #endif
+        #if CLARIA_PAD18
+        if let systemPlaybackClock {
+            let duration = nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] as? Double ?? 0
+            nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] =
+                systemPlaybackClock.position(duration: duration)
+        }
+        let signpost = Self.signposter.isEnabled ? Self.signposter.beginInterval("Now Playing info write") : nil
+        defer {
+            if let signpost { Self.signposter.endInterval("Now Playing info write", signpost) }
+        }
+        #endif
+        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+    }
 
     func clear() {
         eligibleMotionSongID = nil
         synchronizeMotionArtwork()
         representedSongID = nil
+        #if CLARIA_PAD18
+        systemPlaybackClock = nil
+        systemWantsPlayback = nil
+        #endif
         configureFavoriteCommand(for: nil)
         artworkTask?.cancel()
         artworkTask = nil
@@ -249,10 +326,9 @@ final class NowPlayingSession {
             return .success
         }
         favoriteObservation = Task { @MainActor [library] in
-            let states = Observations {
+            await observeValues({
                 library.isLoggedIn ? library.contains(song: song) : nil
-            }
-            for await state in states {
+            }) { state in
                 guard !Task.isCancelled else { return }
                 command.isActive = state == true
                 command.isEnabled = state != nil
@@ -269,28 +345,46 @@ final class NowPlayingSession {
     }
 
     private func synchronizeMotionArtwork() {
-        let next = settings.motionArtworkEnabled ? eligibleMotionSongID : nil
-        guard next != requestedMotionSongID else { return }
+        let lockMotion: Bool
+        if #available(iOS 26, *) { lockMotion = settings.lockMotionArtworkEnabled }
+        else { lockMotion = false }
+        let next = (settings.motionArtworkEnabled || lockMotion) ? eligibleMotionSongID : nil
+        guard next != requestedMotionSongID else {
+            if next != nil { updateLockScreenMotion() }
+            return
+        }
         requestedMotionSongID = next
         motionTask?.cancel()
         motion.source?.cancel()
         motion.source = nil
-        nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
-        nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
-        nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        if #available(iOS 26, *) {
+            nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
+            nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
+        }
+        publishNowPlayingInfo()
         guard let songID = next else { return }
         motionTask = Task { [weak self, api] in
             guard let url = try? await api.motionArtworkURL(songID: songID),
-                  !Task.isCancelled, let self, settings.motionArtworkEnabled, representedSongID == songID else { return }
+                  !Task.isCancelled, let self, requestedMotionSongID == songID, representedSongID == songID else { return }
             let source = MotionArtworkSource(songID: songID, url: url)
             motion.source = source
+            updateLockScreenMotion()
+        }
+    }
+
+    private func updateLockScreenMotion() {
+        guard #available(iOS 26, *) else { return }
+        if settings.lockMotionArtworkEnabled, let source = motion.source {
             for key in MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys {
                 if key == MPNowPlayingInfoProperty1x1AnimatedArtwork || key == MPNowPlayingInfoProperty3x4AnimatedArtwork {
                     nowPlayingInfo[key] = source.systemArtwork(tall: key == MPNowPlayingInfoProperty3x4AnimatedArtwork)
                 }
             }
-            nowPlayingCenter.nowPlayingInfo = nowPlayingInfo
+        } else {
+            nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty1x1AnimatedArtwork)
+            nowPlayingInfo.removeValue(forKey: MPNowPlayingInfoProperty3x4AnimatedArtwork)
         }
+        publishNowPlayingInfo()
     }
 
     private func loadArtwork(from url: URL?, songID: Int) {
@@ -304,7 +398,15 @@ final class NowPlayingSession {
                       self.representedSongID == songID else { return }
                 let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 self.nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
-                self.nowPlayingCenter.nowPlayingInfo = self.nowPlayingInfo
+                self.publishNowPlayingInfo()
+                if ClariaWidgetPublisher.enabled {
+                    let thumbnail = await Task.detached(priority: .utility) {
+                        ArtworkThumbnailEncoder.jpegData(from: data, maximumPixelSize: 280, maximumByteCount: 64_000)
+                    }.value
+                    if let thumbnail, !Task.isCancelled, self.representedSongID == songID {
+                        ClariaWidgetPublisher.shared.artwork(thumbnail, id: songID)
+                    }
+                }
             } catch {
                 // Artwork is optional; metadata and controls remain usable without it.
             }

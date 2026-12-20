@@ -7,9 +7,8 @@ struct DesktopLyricsExtensionsSettingsView: View {
     var body: some View {
         @Bindable var floating = model.settings.floatingLyrics
         @Bindable var notifications = model.settings.lyricsNotifications
-        @Bindable var menuBar = model.settings.menuBarLyrics
 
-        Group {
+        ScrollView {
             Form {
                 Section("ui.floating_lyrics.title") {
                     Toggle(
@@ -107,65 +106,6 @@ struct DesktopLyricsExtensionsSettingsView: View {
                     }
                 }
 
-                Section {
-                    Toggle(
-                        "ui.desktop.menu_bar_lyrics.enable",
-                        isOn: $menuBar.isEnabled
-                    )
-                    Group {
-                        Toggle(
-                            "ui.desktop.menu_bar_lyrics.word_sweep",
-                            isOn: $menuBar.usesWordSweep
-                        )
-                        Toggle(
-                            "ui.desktop.menu_bar_lyrics.show_romanization",
-                            isOn: $menuBar.showsRomanization
-                        )
-                        Toggle(
-                            "ui.desktop.menu_bar_lyrics.show_song_when_idle",
-                            isOn: $menuBar.showsSongWhenIdle
-                        )
-                        Toggle(
-                            "ui.desktop.menu_bar_lyrics.hide_when_paused",
-                            isOn: $menuBar.hidesWhenPaused
-                        )
-                        Picker(
-                            "ui.desktop.menu_bar_lyrics.alignment",
-                            selection: $menuBar.alignment
-                        ) {
-                            ForEach(MenuBarLyricsAlignment.allCases) { alignment in
-                                Text(alignment.title).tag(alignment)
-                            }
-                        }
-                        Picker(
-                            "ui.settings.lyrics.appearance.font_weight",
-                            selection: $menuBar.fontWeight
-                        ) {
-                            ForEach(LyricsFontWeight.allCases) { weight in
-                                Text(weight.title).tag(weight)
-                            }
-                        }
-                        valueSlider(
-                            L10n.string("ui.desktop.menu_bar_lyrics.font_size"),
-                            value: $menuBar.fontSize,
-                            range: MenuBarLyricsPreferences.fontSizeRange,
-                            suffix: " pt"
-                        )
-                        valueSlider(
-                            L10n.string("ui.desktop.menu_bar_lyrics.maximum_width"),
-                            value: $menuBar.maximumWidth,
-                            range: MenuBarLyricsPreferences.maximumWidthRange,
-                            suffix: " pt"
-                        )
-                    }
-                    .disabled(!menuBar.isEnabled)
-                } header: {
-                    Text("ui.desktop.menu_bar_lyrics.title")
-                } footer: {
-                    Text("ui.desktop.menu_bar_lyrics.footer")
-                        .foregroundStyle(.secondary)
-                }
-
                 Section("ui.settings.lyrics_notification.title") {
                     Toggle(
                         "ui.desktop.lyrics_notifications.enable",
@@ -189,7 +129,8 @@ struct DesktopLyricsExtensionsSettingsView: View {
                     )
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.columns)
+            .padding()
         }
         .scrollIndicators(.automatic)
         .onChange(of: notifications.showsArtwork) { _, _ in

@@ -1,5 +1,11 @@
 @preconcurrency import AVFoundation
 import Foundation
+#if CLARIA_PAD18
+import Synchronization
+#endif
+#if CLARIA_PAD18
+import os
+#endif
 
 enum AudioPlaybackState: Equatable {
     case idle
@@ -46,7 +52,6 @@ final class AudioPlaybackEngine {
     var onAutoMixPreparationFailed: ((Int, Error) -> Void)?
     var onInterruptionBegan: ((AudioSessionInterruptionBegan) -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
-    var onAirPlayOutputLatencyChanged: ((TimeInterval) -> Void)?
     var onOutputDeviceDisconnected: (() -> Void)?
 
     private(set) var state: AudioPlaybackState = .idle
@@ -57,24 +62,23 @@ final class AudioPlaybackEngine {
     private var pendingSeekTime: TimeInterval?
     private var didReportCurrentItemFailure = false
     private var loadGeneration = 0
+    #if CLARIA_PAD18
+    private var lastPublishedDuration: TimeInterval?
+    private var nextDurationCheck = ContinuousClock.now
+    private static let signposter = OSSignposter(subsystem: "com.aritxonly.MeloX", category: "Pad18Playback")
+    #endif
     #if os(macOS)
     private var spatialAudioMode: SpatialAudioMode
     #endif
-
-    var airPlayOutputLatency: TimeInterval {
-        let session = AVAudioSession.sharedInstance()
-        guard session.currentRoute.outputs.contains(where: { $0.portType == .airPlay }) else {
-            return 0
-        }
-        let latency = session.outputLatency
-        return latency.isFinite ? max(0, latency) : 0
-    }
 
     private var decks: [AudioPlaybackDeck] { autoMixController.decks }
     private var activeDeckIndex: Int { autoMixController.activeDeckIndex }
     private var activeDeck: AudioPlaybackDeck { autoMixController.activeDeck }
     var hasCurrentItem: Bool { activeDeck.hasCurrentItem }
     var currentPlaybackTime: TimeInterval? { activeDeck.currentPlaybackTime }
+    #if CLARIA_PAD18
+    var currentPlaybackRate: Float { activeDeck.rate }
+    #endif
     var expectsPlaybackToContinue: Bool { wantsPlayback }
     var hasPreparedAutoMix: Bool { autoMixController.hasPreparedTransition }
     #if os(iOS)
@@ -98,8 +102,24 @@ final class AudioPlaybackEngine {
                 catch { return }
                 guard let self else { return }
                 guard self.state == .playing else { continue }
+                #if CLARIA_PAD18
+                let tickBegan = PadLog.now()
+                defer { PadMonitor.cost("tick",from:tickBegan) }
+                let signpost = Self.signposter.isEnabled ? Self.signposter.beginInterval("Playback clock tick") : nil
+                defer {
+                    if let signpost { Self.signposter.endInterval("Playback clock tick", signpost) }
+                }
+                #endif
                 self.publishPlaybackClockSample(origin: .periodic)
+                #if CLARIA_PAD18
+                // The decoder may estimate duration from a changing bitrate.
+                // Keep the clock live while sampling established estimates less often.
+                if self.lastPublishedDuration == nil || ContinuousClock.now >= self.nextDurationCheck {
+                    self.publishDurationIfAvailable()
+                }
+                #else
                 self.publishDurationIfAvailable()
+                #endif
                 self.autoMixController.startIfNeeded(wantsPlayback: self.wantsPlayback)
             }
         }
@@ -112,6 +132,9 @@ final class AudioPlaybackEngine {
 
     func load(_ source: PlaybackSource, startAt: TimeInterval = 0, autoplay: Bool) async {
         loadGeneration += 1
+        #if CLARIA_PAD18
+        lastPublishedDuration = nil
+        #endif
         let generation = loadGeneration
         autoMixController.cancel(wantsPlayback: false)
         wantsPlayback = autoplay
@@ -121,7 +144,14 @@ final class AudioPlaybackEngine {
         transition(to: .loading)
         do { try AudioPlaybackSessionConfigurator.activate() }
         catch { fail(with: AudioPlaybackError.audioSession(error)); return }
+        #if CLARIA_PAD18
+        let started = PadLog.now()
+        PadLog.event("load local=\(source.url.isFileURL) autoplay=\(autoplay)")
+        #endif
         _ = await activeDeck.load(source, startAt: target, autoplay: autoplay)
+        #if CLARIA_PAD18
+        PadLog.event("load_end ms=\(PadLog.ms(started)) stale=\(generation != loadGeneration)")
+        #endif
         guard generation == loadGeneration else { return }
         publishDurationIfAvailable()
         updateStateFromPlayer(clockOrigin: .activeItemChanged)
@@ -129,6 +159,9 @@ final class AudioPlaybackEngine {
 
     func unload() {
         loadGeneration += 1
+        #if CLARIA_PAD18
+        lastPublishedDuration = nil
+        #endif
         wantsPlayback = false
         pendingSeekTime = nil
         didReportCurrentItemFailure = false
@@ -207,9 +240,15 @@ final class AudioPlaybackEngine {
             deck.onSeekCompleted = { [weak self] in
                 guard let self, index == self.activeDeckIndex else { return }
                 self.publishPlaybackClockSample(origin: .seekCompleted)
+                #if CLARIA_PAD18
+                self.publishDurationIfAvailable()
+                #endif
             }
             deck.onQueuedTrackStarted = { [weak self] context in
                 guard let self, index == self.activeDeckIndex else { return }
+                #if CLARIA_PAD18
+                self.lastPublishedDuration = nil
+                #endif
                 self.onQueuedTrackStarted?(context)
                 self.publishDurationIfAvailable()
                 self.updateStateFromPlayer(clockOrigin: .activeItemChanged)
@@ -234,6 +273,9 @@ final class AudioPlaybackEngine {
         autoMixController.onTransitionProgress = { [weak self] in self?.onAutoMixTransitionProgress?($0) }
         autoMixController.onTransitionCompleted = { [weak self] identifier in
             guard let self else { return }
+            #if CLARIA_PAD18
+            self.lastPublishedDuration = nil
+            #endif
             self.onAutoMixTransitionCompleted?(identifier)
             self.publishDurationIfAvailable()
             self.updateStateFromPlayer(clockOrigin: .activeItemChanged)
@@ -248,10 +290,32 @@ final class AudioPlaybackEngine {
         publishPlaybackClockSample(origin: clockOrigin)
     }
     private func publishDurationIfAvailable() {
-        if let duration = activeDeck.playbackDuration { onDurationChanged?(duration) }
+        #if CLARIA_PAD18
+        let measured = PadLog.measure("duration") { activeDeck.playbackDuration }
+        guard let duration = measured else { return }
+        #else
+        guard let duration = activeDeck.playbackDuration else { return }
+        #endif
+        #if CLARIA_PAD18
+        guard duration.isFinite, duration > 0 else { return }
+        // Keep refining variable-rate durations, back off after a stable reading.
+        let stable = lastPublishedDuration.map { abs($0 - duration) < 0.1 } ?? false
+        let slow = stable && !PadLog.probeDuration.load(ordering:.relaxed)
+        nextDurationCheck = .now.advanced(by: .seconds(slow ? 5 : 1))
+        if let lastPublishedDuration, abs(lastPublishedDuration - duration) < 0.1 { return }
+        lastPublishedDuration = duration
+        Self.signposter.emitEvent("Duration changed")
+        #endif
+        onDurationChanged?(duration)
     }
     private func publishPlaybackClockSample(origin: AudioPlaybackClockSample.Origin) {
+        #if CLARIA_PAD18
+        let began=PadLog.now()
+        defer { PadMonitor.cost("clockDispatch",from:began) }
+        guard let seconds = PadLog.measure("clock", { currentPlaybackTime }) else { return }
+        #else
         guard let seconds = currentPlaybackTime else { return }
+        #endif
         onPlaybackClockChanged?(AudioPlaybackClockSample(
             position: seconds, rate: Double(activeDeck.rate), sampledAt: Date(), origin: origin
         ))
@@ -266,6 +330,9 @@ final class AudioPlaybackEngine {
     }
     private func transition(to newState: AudioPlaybackState) {
         guard state != newState else { return }
+        #if CLARIA_PAD18
+        PadLog.event("engine \(state) -> \(newState)")
+        #endif
         state = newState
         onStateChanged?(newState)
     }
@@ -347,7 +414,6 @@ final class AudioPlaybackEngine {
     private func handleRouteChange(
         _ notification: Notification
     ) {
-        onAirPlayOutputLatencyChanged?(airPlayOutputLatency)
         guard let rawReason = notification.userInfo?[
             AVAudioSessionRouteChangeReasonKey
         ] as? UInt,

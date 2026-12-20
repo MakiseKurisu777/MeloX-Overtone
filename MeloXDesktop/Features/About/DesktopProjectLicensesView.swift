@@ -33,7 +33,6 @@ struct DesktopProjectLicensesView: View {
                     license: L10n.string("ui.legal.license.gnu_gpl_v3"),
                     document: .melox
                 )
-                licenseLink(title: "MelismaKit", license: "GNU AGPL v3", document: .melismaKit)
                 licenseLink(
                     title: "YesPlayMusic",
                     license: L10n.string("ui.legal.license.mit"),
@@ -153,7 +152,6 @@ struct DesktopProjectLicensesView: View {
 
 enum DesktopLegalDocument: String, Identifiable {
     case melox
-    case melismaKit
     case yesPlayMusic
     case neteaseAPI
     case pvTool
@@ -165,7 +163,6 @@ enum DesktopLegalDocument: String, Identifiable {
     var title: String {
         switch self {
         case .melox: L10n.string("ui.legal.document.melox.title")
-        case .melismaKit: "MelismaKit"
         case .yesPlayMusic: L10n.string("ui.legal.document.yesplaymusic.title")
         case .neteaseAPI: L10n.string("ui.legal.document.netease_api.title")
         case .pvTool: L10n.string("ui.legal.document.pv_tool.title")
@@ -178,8 +175,6 @@ enum DesktopLegalDocument: String, Identifiable {
         switch self {
         case .melox:
             L10n.string("ui.legal.document.melox.fallback")
-        case .melismaKit:
-            Self.bundledText(named: "MelismaKit-LICENSE", extension: "txt") ?? "GNU AGPL v3"
         case .yesPlayMusic:
             L10n.string("ui.legal.document.yesplaymusic.fallback")
         case .neteaseAPI:
@@ -207,8 +202,6 @@ enum DesktopLegalDocument: String, Identifiable {
         switch self {
         case .melox:
             URL(string: "https://github.com/youshen2/MeloX/blob/master/LICENSE")
-        case .melismaKit:
-            URL(string: "https://github.com/kmgcc/melismakit")
         case .yesPlayMusic:
             URL(string: "https://github.com/qier222/YesPlayMusic/blob/main/LICENSE")
         case .neteaseAPI:

@@ -261,12 +261,24 @@ struct DesktopMiniPlayerWindow: View {
                 .frame(width: 42, height: 42)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    PlayerMarquee(text: model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
+                    Text(model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
                         .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
-                    DesktopMusicCredits(song: model.player.currentSong, opensMainWindow: true)
-                        .font(.system(size: 13))
-                        .lineLimit(1)
+                    Text(
+                        [
+                            model.player.currentSong?.artistText,
+                            model.player.currentSong?.album?.name,
+                        ]
+                        .compactMap { $0 }
+                        .joined(
+                            separator: L10n.string(
+                                "ui.common.title_detail_separator"
+                            )
+                        )
+                    )
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -469,12 +481,24 @@ struct DesktopMiniPlayerWindow: View {
     private var largeArtworkMetadata: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                PlayerMarquee(text: model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
+                Text(model.player.currentSong?.name ?? L10n.string("ui.desktop.player.not_playing"))
                     .font(.system(size: 17, weight: .bold))
                     .lineLimit(1)
-                DesktopMusicCredits(song: model.player.currentSong, opensMainWindow: true, color: .white.opacity(0.88))
-                    .font(.system(size: 14.5, weight: .medium))
-                    .lineLimit(1)
+                Text(
+                    [
+                        model.player.currentSong?.artistText,
+                        model.player.currentSong?.album?.name,
+                    ]
+                    .compactMap { $0 }
+                    .joined(
+                        separator: L10n.string(
+                            "ui.common.title_detail_separator"
+                        )
+                    )
+                )
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(1)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -700,7 +724,7 @@ struct DesktopMiniPlayerWindow: View {
                 .foregroundStyle(isSelected ? .white : .primary)
                 .frame(width: 37, height: 36)
                 .background(
-                    isSelected ? model.settings.accent.color : Color.clear,
+                    isSelected ? Color.red : Color.clear,
                     in: .circle
                 )
                 .contentShape(.rect)

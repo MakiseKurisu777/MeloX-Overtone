@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-
+QUEUE = ROOT / "MeloX/Core/Playback/Queue"
 
 CHECKS = r"""
 import Foundation
@@ -65,9 +65,6 @@ class AlbumAutoMixTests(unittest.TestCase):
             main = Path(directory) / "main.swift"
             main.write_text(CHECKS)
             binary = main.with_name("checks")
-            for target in ("MeloX", "MeloXDesktop"):
-                with self.subTest(target=target):
-                    queue = ROOT / target / "Core/Playback/Queue"
-                    subprocess.run(["swiftc", queue / "PlaybackQueue.swift", queue / "PlaybackPersistence.swift",
-                                    main, "-o", binary], check=True)
-                    subprocess.run([binary], check=True)
+            subprocess.run(["swiftc", QUEUE / "PlaybackQueue.swift", QUEUE / "PlaybackPersistence.swift",
+                            main, "-o", binary], check=True)
+            subprocess.run([binary], check=True)

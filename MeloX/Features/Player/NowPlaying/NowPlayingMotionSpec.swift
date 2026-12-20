@@ -4,6 +4,7 @@ enum NowPlayingPage: String, Hashable, Sendable {
     case artwork
     case lyrics
     case queue
+    case comments
 }
 
 struct NowPlayingPageVisualState: Equatable, Sendable {

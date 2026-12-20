@@ -32,7 +32,11 @@ struct AddToPlaylistSheet: View {
             PlaylistCreationSheet { name, isPrivate in
                 try await library.createPlaylist(name: name, isPrivate: isPrivate)
             }
+            #if CLARIA_PAD18
+            .presentationDetents([.medium, .large])
+            #else
             .presentationDetents([.medium])
+            #endif
         }
         .interactiveDismissDisabled(addingToPlaylistID != nil)
         .alert(
@@ -85,7 +89,7 @@ struct AddToPlaylistSheet: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        ArtworkImage(url: playlist.artworkURL, cornerRadius: 7)
+                        ArtworkImage(url: playlist.artworkURL, cornerRadius: PadStyle.thumbnail)
                             .frame(width: 52, height: 52)
 
                         VStack(alignment: .leading, spacing: 3) {

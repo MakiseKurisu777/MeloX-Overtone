@@ -16,7 +16,6 @@ struct LyricsAppearanceSettingsView: View {
                             .tag(style)
                     }
                 }
-                .id("ui.settings.lyrics.appearance.style")
 
                 if settings.lyricsStyle == .textPV {
                     NavigationLink {
@@ -30,16 +29,6 @@ struct LyricsAppearanceSettingsView: View {
                 }
 
                 if settings.lyricsStyle == .appleMusic {
-                    Toggle(isOn: $settings.usesMelismaRenderer) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("ui.settings.lyrics.appearance.melisma")
-                            Text("ui.settings.lyrics.appearance.melisma.description")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .id("ui.settings.lyrics.appearance.melisma")
                     Picker(
                         "ui.settings.lyrics.appearance.motion_preset",
                         selection: $appleMusicLyrics.motionPreset
@@ -49,7 +38,6 @@ struct LyricsAppearanceSettingsView: View {
                             Text(preset.title).tag(preset)
                         }
                     }
-                    .id("ui.settings.lyrics.appearance.motion_preset")
                 }
             } header: {
                 Text("ui.settings.lyrics.appearance.section.style")
@@ -64,12 +52,10 @@ struct LyricsAppearanceSettingsView: View {
                         L10n.string("ui.settings.lyrics.appearance.body_font_size"),
                         value: L10n.format("ui.common.points", 36)
                     )
-                    .id("ui.settings.lyrics.appearance.body_font_size")
                     LabeledContent(
                         L10n.string("ui.settings.lyrics.appearance.font_weight"),
                         value: L10n.string("ui.settings.font_weight.bold")
                     )
-                    .id("ui.settings.lyrics.appearance.font_weight")
                 } else {
                     valueSlider(
                         title: L10n.string("ui.settings.lyrics.appearance.font_size"),
@@ -78,7 +64,6 @@ struct LyricsAppearanceSettingsView: View {
                         step: 1,
                         valueText: L10n.format("ui.common.points", Int(settings.lyricsFontSize))
                     )
-                    .id("ui.settings.lyrics.appearance.font_size")
 
                     Picker(
                         "ui.settings.lyrics.appearance.font_weight",
@@ -88,7 +73,6 @@ struct LyricsAppearanceSettingsView: View {
                             Text(weight.title).tag(weight)
                         }
                     }
-                    .id("ui.settings.lyrics.appearance.font_weight")
                 }
             } header: {
                 Text("ui.settings.lyrics.appearance.section.typography")
@@ -108,7 +92,6 @@ struct LyricsAppearanceSettingsView: View {
                             Text(mode.title).tag(mode)
                         }
                     }
-                    .id("ui.settings.lyrics.appearance.intro_interlude")
 
                     if interlude.mode == .automatic {
                         valueSlider(
@@ -123,7 +106,6 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.format("ui.common.seconds_decimal", interlude.minimumInferredGapDuration)
                         )
-                        .id("ui.settings.lyrics.appearance.minimum_lrc_gap")
                     }
 
                     if appleMusicLyrics.motionPreset == .custom {
@@ -135,7 +117,6 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.percent(settings.lyricsCurrentLineScale)
                         )
-                        .id("ui.settings.lyrics.appearance.current_line_scale")
 
                         valueSlider(
                             title: L10n.string("ui.settings.lyrics.appearance.line_spacing"),
@@ -147,18 +128,12 @@ struct LyricsAppearanceSettingsView: View {
                                     .number.locale(L10n.locale)
                                 )
                         )
-                        .id("ui.settings.lyrics.appearance.line_spacing")
                     } else {
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.unfocused_scale"), value: "98%")
-                            .id("ui.settings.lyrics.appearance.unfocused_scale")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.line_spacing"), value: L10n.format("ui.common.points", 25))
-                            .id("ui.settings.lyrics.appearance.line_spacing")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.paragraph_spacing"), value: L10n.format("ui.common.points", 39))
-                            .id("ui.settings.lyrics.appearance.paragraph_spacing")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.first_line_position"), value: L10n.format("ui.common.points", 60))
-                            .id("ui.settings.lyrics.appearance.first_line_position")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.focus_vertical_position"), value: L10n.format("ui.common.from_top_percent", 12))
-                            .id("ui.settings.lyrics.appearance.focus_vertical_position")
                     }
 
                     if appleMusicLyrics.motionPreset == .custom {
@@ -170,7 +145,6 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.format("ui.common.from_top_percent", Int(settings.lyricsFocusPosition * 100))
                         )
-                        .id("ui.settings.lyrics.appearance.focus_vertical_position")
                     }
                 } header: {
                     Text("ui.settings.lyrics.appearance.section.apple_music_layout")
@@ -193,12 +167,9 @@ struct LyricsAppearanceSettingsView: View {
                                     .locale(L10n.locale)
                                 )
                         )
-                        .id("ui.settings.lyrics.appearance.base_blur")
                     } else {
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.unfocused_blur"), value: L10n.format("ui.common.points", 3))
-                            .id("ui.settings.lyrics.appearance.unfocused_blur")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.maximum_blur"), value: L10n.format("ui.common.points", 4))
-                            .id("ui.settings.lyrics.appearance.maximum_blur")
                     }
 
                     Toggle(
@@ -209,7 +180,6 @@ struct LyricsAppearanceSettingsView: View {
                             $settings
                                 .lyricsUsesUniformDimmingWhileBrowsing
                     )
-                    .id(appleMusicLyrics.usesAppleMusic26Motion ? "ui.settings.lyrics.appearance.clear_blur_browsing" : "ui.settings.lyrics.appearance.uniform_dimming_browsing")
 
                     if appleMusicLyrics.motionPreset == .custom {
                         valueSlider(
@@ -220,7 +190,6 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.percent(settings.lyricsDistanceBlurScale)
                         )
-                        .id("ui.settings.lyrics.appearance.distance_blur_scale")
 
                         valueSlider(
                             title: L10n.string("ui.settings.lyrics.appearance.hidden_ui_blur_scale"),
@@ -232,7 +201,6 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.percent(settings.lyricsHiddenInterfaceBlurScale)
                         )
-                        .id("ui.settings.lyrics.appearance.hidden_ui_blur_scale")
                     }
 
                     if appleMusicLyrics.motionPreset == .custom {
@@ -244,12 +212,9 @@ struct LyricsAppearanceSettingsView: View {
                             valueText:
                                 L10n.percent(settings.lyricsDimAmount)
                         )
-                        .id("ui.settings.lyrics.appearance.unfocused_dimming")
                     } else {
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.unfocused_text"), value: "17.5%")
-                            .id("ui.settings.lyrics.appearance.unfocused_text")
                         LabeledContent(L10n.string("ui.settings.lyrics.appearance.upcoming_text"), value: "35%")
-                            .id("ui.settings.lyrics.appearance.upcoming_text")
                     }
                 } header: {
                     Text("ui.settings.lyrics.appearance.section.apple_music_focus")

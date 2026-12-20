@@ -7,8 +7,19 @@ struct ExploreFeaturedMetrics {
     var isTablet = false
 
     var usesPortraitCards: Bool { isTablet || viewport.width >= 600 }
+    #if CLARIA_PAD18
+    var rootWidth: CGFloat = 0
+    var layout: Pad18Grid { Pad18Grid(width: viewport.width, root: rootWidth > 0 ? rootWidth : viewport.width) }
+    var horizontalPadding: CGFloat { layout.margin }
+    var spacing: CGFloat { layout.gap }
+
+    func columns(minimumWidth: CGFloat) -> Int {
+        max(1, Int((contentWidth + spacing) / (max(minimumWidth, 1) + spacing)))
+    }
+    #else
     var horizontalPadding: CGFloat { usesPortraitCards ? 24 : 16 }
     var spacing: CGFloat { usesPortraitCards ? 20 : 16 }
+    #endif
     var aspectRatio: CGFloat { usesPortraitCards ? 0.75 : 1.55 }
     var featuredCount: Int { usesPortraitCards ? max(4, visibleCardCount) : 1 }
 

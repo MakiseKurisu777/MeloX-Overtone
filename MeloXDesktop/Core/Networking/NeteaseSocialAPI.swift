@@ -1,39 +1,10 @@
 import Foundation
 
 extension NeteaseAPI {
-    func postSongComment(_ content: String, songID: Int, replyingTo parentID: Int64? = nil) async throws -> SongCommentPostResponse {
-        try await postResourceComment(content, threadID: "R_SO_4_\(songID)", replyingTo: parentID)
-    }
-
-    func postResourceComment(_ content: String, threadID: String, replyingTo parentID: Int64?) async throws -> SongCommentPostResponse {
-        var data: [String: Any] = ["threadId": threadID, "content": content]
-        if let parentID { data["commentId"] = parentID }
-        let response: SongCommentPostResponse = try await client.eapi(
-            parentID == nil ? "/api/resource/comments/add" : "/api/resource/comments/reply",
-            data: data,
-            authenticated: true
-        )
-        try validate(responseCode: response.code, message: response.message)
-        return response
-    }
-
-    func deleteSongComment(_ commentID: Int64, songID: Int) async throws {
-        try await deleteResourceComment(commentID, threadID: "R_SO_4_\(songID)")
-    }
-
-    func deleteResourceComment(_ commentID: Int64, threadID: String) async throws {
-        let response: APIStatusResponse = try await client.eapi(
-            "/api/resource/comments/delete",
-            data: ["threadId": threadID, "commentId": commentID],
-            authenticated: true
-        )
-        try validate(responseCode: response.code, message: response.message)
-    }
-
-    func privateMessageConversationsPage(
+    func privateMessageConversations(
         offset: Int = 0,
         limit: Int = 50
-    ) async throws -> NeteasePrivateConversationsResponse {
+    ) async throws -> [NeteasePrivateConversation] {
         let path = "/api/msg/private/users"
         let data: [String: Any] = [
             "offset": offset,
@@ -45,40 +16,7 @@ extension NeteaseAPI {
             data: data
         )
         try validate(responseCode: response.code, message: response.message)
-        return response
-    }
-
-    func markAllPrivateMessagesRead(
-        currentUserID: Int,
-        onMarkedRead: (Int) -> Void
-    ) async throws {
-        var offset = 0
-        var page: NeteasePrivateConversationsResponse
-        var unreadContactIDs = Set<Int>()
-        repeat {
-            try Task.checkCancellation()
-            page = try await privateMessageConversationsPage(offset: offset)
-            for conversation in page.messages where conversation.unreadCount > 0 {
-                let contactID = conversation.participant(currentUserID: currentUserID).id
-                guard contactID > 0 else { throw APIError.invalidResponse }
-                unreadContactIDs.insert(contactID)
-            }
-            offset += page.messages.count
-        } while page.more == true && !page.messages.isEmpty
-
-        var firstError: Error?
-        for contactID in unreadContactIDs.sorted() {
-            try Task.checkCancellation()
-            do {
-                _ = try await privateMessageHistory(userID: contactID, limit: 1)
-                onMarkedRead(contactID)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                firstError = firstError ?? error
-            }
-        }
-        if let firstError { throw firstError }
+        return response.messages
     }
 
     func privateMessageHistory(
@@ -191,45 +129,6 @@ extension NeteaseAPI {
             ],
             authenticated: true
         )
-        try validate(responseCode: response.code, message: response.message)
-    }
-
-    func inboxCounts() async throws -> InboxCounts {
-        let response: InboxCounts = try await socialRequest("/api/pl/count", data: [:])
-        try validate(responseCode: response.code)
-        return response
-    }
-
-    func inboxActivityPage(_ feed: InboxFeed, userID: Int, offset: Int, before: Int64) async throws -> InboxActivityResponse {
-        let path: String
-        var data: [String: Any] = ["limit": 30]
-        switch feed {
-        case .followers:
-            path = "/api/user/getfolloweds/\(userID)"
-            data.merge(["userId": userID, "offset": offset, "time": "0", "getcounts": "true"]) { _, new in new }
-        case .comments:
-            path = "/api/v1/user/comments/\(userID)"
-            data.merge(["uid": userID, "beforeTime": before, "total": "true"]) { _, new in new }
-        case .mentions:
-            path = "/api/forwards/get"
-            data.merge(["offset": offset, "total": "true"]) { _, new in new }
-        case .notices:
-            path = "/api/msg/notices"
-            data["time"] = before
-        }
-        let response: InboxActivityResponse = try await socialRequest(path, data: data)
-        try validate(responseCode: response.code, message: response.message)
-        return response
-    }
-
-    func followInboxUser(_ id: Int) async throws {
-        let response: APIStatusResponse = try await client.weapi("/api/user/follow/\(id)")
-        try validate(responseCode: response.code, message: response.message)
-    }
-
-    func replyToInboxComment(threadID: String, commentID: Int64, text: String) async throws {
-        let response: APIStatusResponse = try await client.eapi("/api/resource/comments/reply",
-            data: ["threadId": threadID, "commentId": commentID, "content": text], authenticated: true)
         try validate(responseCode: response.code, message: response.message)
     }
 

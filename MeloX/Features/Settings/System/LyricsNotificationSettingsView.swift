@@ -62,13 +62,11 @@ struct LyricsNotificationSettingsView: View {
                         text: $preferences.titleFormat
                     )
                 }
-                .id("ui.settings.system_lyrics.title_format")
 
                 Toggle(
                     "ui.settings.lyrics_notification.show_subtitle",
                     isOn: $preferences.showsSubtitle
                 )
-                .id("ui.settings.lyrics_notification.show_subtitle")
 
                 if preferences.showsSubtitle {
                     LabeledContent("ui.settings.system_lyrics.subtitle_format") {
@@ -78,14 +76,12 @@ struct LyricsNotificationSettingsView: View {
                                 $preferences.subtitleFormat
                         )
                     }
-                    .id("ui.settings.system_lyrics.subtitle_format")
                 }
 
                 Toggle(
                     "ui.settings.lyrics_notification.show_artwork",
                     isOn: $preferences.showsArtwork
                 )
-                .id("ui.settings.lyrics_notification.show_artwork")
 
                 Picker(
                     "ui.settings.lyrics_notification.body_content",
@@ -99,7 +95,6 @@ struct LyricsNotificationSettingsView: View {
                         Text(content.title).tag(content)
                     }
                 }
-                .id("ui.settings.lyrics_notification.body_content")
 
                 Toggle(
                     "ui.settings.lyrics_notification.fallback_song_info",
@@ -107,7 +102,6 @@ struct LyricsNotificationSettingsView: View {
                         $preferences
                             .showsTrackInfoWhenLyricsUnavailable
                 )
-                .id("ui.settings.lyrics_notification.fallback_song_info")
             } header: {
                 Text("ui.settings.lyrics_notification.content.section")
             } footer: {
@@ -123,14 +117,12 @@ struct LyricsNotificationSettingsView: View {
                     isOn:
                         $preferences.showsInForeground
                 )
-                .id("ui.settings.lyrics_notification.show_foreground")
 
                 Toggle(
                     "ui.settings.lyrics_notification.show_background",
                     isOn:
                         $preferences.showsInBackground
                 )
-                .id("ui.settings.lyrics_notification.show_background")
 
                 if !preferences.showsInForeground
                     && !preferences.showsInBackground {
@@ -151,7 +143,6 @@ struct LyricsNotificationSettingsView: View {
                     isOn:
                         $preferences.removesWhenPaused
                 )
-                .id("ui.settings.lyrics_notification.dismiss_on_pause")
             } header: {
                 Text("ui.settings.lyrics_notification.behavior.section")
             } footer: {
@@ -165,7 +156,6 @@ struct LyricsNotificationSettingsView: View {
                 ) {
                     presentPreview()
                 }
-                .id("ui.settings.lyrics_notification.send_test")
                 .disabled(
                     notifications.isRequestingAuthorization
                 )

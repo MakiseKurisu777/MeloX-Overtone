@@ -107,19 +107,6 @@ final class LibraryStore {
         subscribedPodcasts.contains { $0.id == podcast.id }
     }
 
-    private(set) var recentCollections: [RecentMusicCollection] = []
-
-    func recordCollectionPlayback(_ collection: ListenedCollection) {
-        guard let profile, settings.isContentFeatureEnabled(.listeningHistory) else { return }
-        let entry = RecentMusicCollection(collection, at: Date())
-        recentCollections.removeAll { $0.id == entry.id }
-        recentCollections.insert(entry, at: 0)
-        recentCollections = Array(recentCollections.prefix(24))
-        if let data = try? JSONEncoder().encode(recentCollections) {
-            UserDefaults.standard.set(data, forKey: "recentCollections.\(profile.id)")
-        }
-    }
-
     func recordRecentlyPlayed(_ song: Song) {
         guard settings.isContentFeatureEnabled(.listeningHistory) else {
             return
@@ -162,10 +149,6 @@ final class LibraryStore {
             let loadedProfile = try await api.accountProfile()
             try Task.checkCancellation()
 
-            if profile?.id != loadedProfile.id {
-                let data = UserDefaults.standard.data(forKey: "recentCollections.\(loadedProfile.id)")
-                recentCollections = data.flatMap { try? JSONDecoder().decode([RecentMusicCollection].self, from: $0) } ?? []
-            }
             profile = loadedProfile
             loadedCookie = cookie
 
@@ -703,7 +686,6 @@ final class LibraryStore {
         favoriteAlbums = []
         favoriteArtists = []
         subscribedPodcasts = []
-        recentCollections = []
         recentSongs = []
         likedPlaylistID = nil
         favoriteSongIDs = []

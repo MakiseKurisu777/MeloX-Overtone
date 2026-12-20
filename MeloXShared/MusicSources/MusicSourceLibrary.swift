@@ -32,9 +32,9 @@ final class MusicSourceLibrary {
     }
 
     func catalogSearch(_ query: String, kind: SearchKind, limit: Int, order: MusicSourceOrder,
-                       api: NeteaseAPI, onPartialSongs: (@MainActor ([Song]) -> Void)? = nil) async throws -> SearchPayload {
+                       api: NeteaseAPI) async throws -> SearchPayload {
         guard kind == .songs else { return try await api.search(query, kind: kind, limit: limit) }
-        let songs = try await order.searchSongs(limit: limit, onPartial: onPartialSongs) { id in
+        let songs = try await order.firstSongs { id in
             try await self.songs(matching: query, in: id, limit: limit, api: api)
         }
         return SearchPayload(songs: songs, albums: nil, artists: nil, playlists: nil, podcasts: nil)
@@ -70,9 +70,13 @@ final class MusicSourceLibrary {
 
     private func search(_ query: String, in id: String, limit: Int) async throws -> [Song] {
         let package = try package(id: id)
-        let tracks = try await MusicSourceCatalog.tracks(matching: query, in: package, limit: limit)
+        let page = try await MusicSourceOperation.run("catalog.search", parameters: [
+            "type": "track", "query": query, "limit": limit, "offset": 0
+        ], package: package)
+        guard let items = page["items"] as? [[String: Any]] else { throw MusicSourceError("INVALID_RESPONSE") }
         var seen = Set<String>()
-        let songs: [Song] = tracks.compactMap { track in
+        let songs: [Song] = items.compactMap { item in
+            let track = item["track"] as? [String: Any] ?? item
             guard let trackID = track["trackId"] as? String, seen.insert(trackID).inserted,
                   let title = track["title"] as? String else { return nil }
             let ref = MusicSourceTrackID(packageID: package.id, trackID: trackID, providerID: package.manifest.providerId)
@@ -90,10 +94,9 @@ final class MusicSourceLibrary {
 
     func resolve(_ ref: MusicSourceTrackID) async throws -> PlaybackSource {
         let package = try package(id: ref.packageID)
-        let operation = try await MusicSourceOperation(package: package)
-        let response = try await operation.run("playback.resolve", parameters: [
+        let response = try await MusicSourceOperation.run("playback.resolve", parameters: [
             "trackId": ref.trackID, "quality": "standard"
-        ])
+        ], package: package)
         guard let uri = response["uri"] as? String else { throw MusicSourceError("UNAVAILABLE") }
         let url: URL
         if uri.hasPrefix("asset://") { url = try package.asset(uri) }

@@ -3,6 +3,7 @@ import SwiftUI
 struct NowPlayingBottomControls: View {
     static let utilityHeight: CGFloat = 48
     static let coreHeight: CGFloat = 279
+    static let compactHeight: CGFloat = 50
     static let overlayHeight = utilityHeight + coreHeight
 
     @Environment(\.accessibilityReduceMotion)
@@ -14,21 +15,31 @@ struct NowPlayingBottomControls: View {
     let hasLyricsTranslations: Bool
     let hasLyricsRomanizations: Bool
     let isInterfaceHidden: Bool
+    var showsCoreControls = true
 
     var body: some View {
         VStack(spacing: 0) {
-            NowPlayingLyricsUtilityControls(
-                isVisible:
-                    showsLyricsUtilities
-                    && !isInterfaceHidden,
-                hasTranslations: hasLyricsTranslations,
-                hasRomanizations: hasLyricsRomanizations
-            )
-            .frame(height: Self.utilityHeight, alignment: .top)
+            if showsCoreControls {
+                NowPlayingLyricsUtilityControls(
+                    isVisible:
+                        showsLyricsUtilities
+                        && !isInterfaceHidden,
+                    hasTranslations: hasLyricsTranslations,
+                    hasRomanizations: hasLyricsRomanizations
+                )
+                .frame(height: Self.utilityHeight, alignment: .top)
 
-            coreControls
+                coreControls
+            } else {
+                Spacer(minLength: 0)
+            }
+
+            interfaceLayer(.pageSelector) {
+                NowPlayingPageSelector(page: $page, showsRoutePicker: true)
+            }
+            .frame(height: Self.compactHeight)
         }
-        .frame(height: Self.overlayHeight)
+        .frame(height: showsCoreControls ? Self.overlayHeight : Self.compactHeight)
     }
 
     private var coreControls: some View {
@@ -42,10 +53,10 @@ struct NowPlayingBottomControls: View {
 
             interfaceLayer(.transport) {
                 NowPlayingTransportControls()
+                    .foregroundStyle(UIDevice.current.userInterfaceIdiom == .phone ? Color.white : Color.primary)
             }
 
-            Color.clear
-                .frame(height: 31)
+            Color.clear.frame(height: 31)
 
             interfaceLayer(.volume) {
                 NowPlayingVolumeControl()
@@ -53,12 +64,8 @@ struct NowPlayingBottomControls: View {
 
             Color.clear
                 .frame(height: 3)
-
-            interfaceLayer(.pageSelector) {
-                NowPlayingPageSelector(page: $page, showsRoutePicker: true)
-            }
         }
-        .frame(height: Self.coreHeight)
+        .frame(height: Self.coreHeight - Self.compactHeight)
         .background {
             Color.clear
                 .contentShape(.rect)

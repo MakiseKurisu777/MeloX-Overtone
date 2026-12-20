@@ -110,18 +110,24 @@ struct HomeQuickActionsView: View {
     let perform: (HomeQuickAction) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("ui.home.section.quick_actions")
-                .font(.title3.bold())
-                .padding(.horizontal, layout.homeInset)
-                .accessibilityAddTraits(.isHeader)
-            cards
-        }
+        cards
+    }
+
+    #if CLARIA_PAD18
+    @ScaledMetric(relativeTo: .headline) private var minimumCard: CGFloat = 166
+    #endif
+
+    private var cardSpacing: CGFloat {
+        #if CLARIA_PAD18
+        layout.spacing
+        #else
+        12
+        #endif
     }
 
     private var cards: some View {
         ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
+            LazyHStack(alignment: .top, spacing: cardSpacing) {
                 ForEach(actions) { action in
                     Button {
                         perform(action)
@@ -141,23 +147,26 @@ struct HomeQuickActionsView: View {
                             }
                         }
                     }
-                    .frame(width: layout.isWide ? 260 : min(layout.containerWidth * 0.615, 290))
+                    #if CLARIA_PAD18
+                    .frame(width: layout.grid.cards(actions.count, minimum: minimumCard))
+                    #else
+                    .frame(width: min(220, max(136, layout.containerWidth * 0.365)))
+                    #endif
                     .buttonStyle(.plain)
                     .disabled(activeAction != nil)
                     .accessibilityHint(accessibilityHint(for: action))
                     .accessibilityIdentifier("home-action-\(action.id)")
                 }
             }
-            .scrollTargetLayout()
         }
         .contentMargins(.horizontal, layout.homeInset, for: .scrollContent)
         .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
     }
 
     private func artworkURL(for action: HomeQuickAction) -> URL? {
         switch action {
-        case .dailySongs, .privateRoaming: nil
+        case .dailySongs: dailySongs.first?.album?.artworkURL
+        case .privateRoaming: nil
         case .hotSongs: hotChart?.artworkURL
         case .privateRadar: radar?.artworkURL
         case .heartMode: library.favoriteSongs.first?.album?.artworkURL
@@ -168,10 +177,9 @@ struct HomeQuickActionsView: View {
     private func detail(for action: HomeQuickAction) -> String {
         switch action {
         case .dailySongs:
-            var seen = Set<String>()
-            let artists = dailySongs.flatMap(\.artists).map(\.name)
-                .filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(6)
-            return artists.isEmpty ? action.subtitle : artists.formatted(.list(type: .and).locale(L10n.locale))
+            return "每天更新"
+        case .heartMode:
+            return "从喜欢的歌开始"
         case .privateRadar:
             return radar?.name ?? action.subtitle
         case .similarSongs:

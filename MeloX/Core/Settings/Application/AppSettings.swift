@@ -95,7 +95,6 @@ final class AppSettings {
     static let defaultLyricsFocusColorLeadTime = 0.0
     static let lyricsFocusColorLeadTimeRange = -0.3...0.3
     static let defaultLyricsRomanizationFontScale = 0.65
-    static let defaultLyricsRomanizationReadingAlignment = true
     static let defaultLyricsRomanizationOpacity = 0.9
     static let defaultLyricsTranslationFontScale = 0.65
     static let defaultLyricsTranslationOpacity = 0.9
@@ -153,7 +152,7 @@ final class AppSettings {
         static let appearance = "appAppearance"
         static let area = "musicArea"
         static let homeSectionOrder = "homeSectionOrder"
-        static let homeQuickActionOrder = "homeQuickActionOrder"
+        static let homeQuickActionOrder = "personal.home.actions.v1"
         static let showPlayCount = "showPlayCount"
         static let playerBackgroundStyle = "playerBackgroundStyle"
         static let playerBackgroundMotionIntensity =
@@ -169,6 +168,7 @@ final class AppSettings {
             "resumesPlaybackInMixWhenInterrupted"
         static let playerBackgroundBlur = "playerBackgroundBlur"
         static let playerBackgroundSaturation = "playerBackgroundSaturation"
+        static let lockMotionArtworkEnabled = "lockMotionArtworkEnabled"
         static let motionArtworkEnabled = "motionArtworkEnabled"
         static let shrinksPausedArtwork = "shrinksPausedArtwork"
         static let lyricsStyle = "lyricsStyle"
@@ -217,8 +217,6 @@ final class AppSettings {
             "lyricsRomanizationOpacity"
         static let lyricsRomanizationDisplayMode =
             "lyricsRomanizationDisplayMode"
-        static let lyricsRomanizationReadingAlignment =
-            "lyricsRomanizationReadingAlignment"
         static let lyricsTranslationEnabled = "lyricsTranslationEnabled"
         static let lyricsTranslationDisplayMode = "lyricsTranslationDisplayMode"
         static let lyricsTranslationFontScale = "lyricsTranslationFontScale"
@@ -544,16 +542,16 @@ final class AppSettings {
         didSet { defaults.set(playerBackgroundSaturation, forKey: Key.playerBackgroundSaturation) }
     }
 
+    var lockMotionArtworkEnabled: Bool {
+        didSet { defaults.set(lockMotionArtworkEnabled, forKey: Key.lockMotionArtworkEnabled) }
+    }
+
     var motionArtworkEnabled: Bool {
         didSet { defaults.set(motionArtworkEnabled, forKey: Key.motionArtworkEnabled) }
     }
 
     var shrinksPausedArtwork: Bool {
         didSet { defaults.set(shrinksPausedArtwork, forKey: Key.shrinksPausedArtwork) }
-    }
-
-    var usesMelismaRenderer: Bool {
-        didSet { defaults.set(usesMelismaRenderer, forKey: "lyrics.useMelisma") }
     }
 
     var lyricsStyle: LyricsStyle {
@@ -803,15 +801,6 @@ final class AppSettings {
         }
     }
 
-    var lyricsRomanizationReadingAlignment: Bool {
-        didSet {
-            defaults.set(
-                lyricsRomanizationReadingAlignment,
-                forKey: Key.lyricsRomanizationReadingAlignment
-            )
-        }
-    }
-
     var lyricsTranslationEnabled: Bool {
         didSet { defaults.set(lyricsTranslationEnabled, forKey: Key.lyricsTranslationEnabled) }
     }
@@ -984,11 +973,10 @@ final class AppSettings {
         }
     }
 
-    // Route latency is transient; the listener’s saved offset stays independent of the device.
-    var airPlayLyricsLatency: TimeInterval = 0
-
     var wordByWordLyricsAdvanceTime: TimeInterval {
-        (lyricsAdvanceTimeAppliesToWordByWord ? lyricsAdvanceTime : 0) - airPlayLyricsLatency
+        lyricsAdvanceTimeAppliesToWordByWord
+            ? lyricsAdvanceTime
+            : 0
     }
 
     func effectiveLyricsAdvanceTime(
@@ -999,7 +987,7 @@ final class AppSettings {
             : lyricsPseudoWordByWord
         return usesWordByWordPresentation
             ? wordByWordLyricsAdvanceTime
-            : lyricsAdvanceTime - airPlayLyricsLatency
+            : lyricsAdvanceTime
     }
 
     func effectiveLyricsAdvanceTime(
@@ -1200,7 +1188,7 @@ final class AppSettings {
         )
         homeQuickActionOrder = Self.restoreHomeOrder(
             defaults.stringArray(forKey: Key.homeQuickActionOrder),
-            defaultOrder: HomeQuickAction.allCases
+            defaultOrder: [HomeQuickAction.dailySongs, .heartMode, .privateRadar]
         )
         showPlayCount = defaults.object(forKey: Key.showPlayCount) as? Bool ?? true
         playerBackgroundStyle = PlayerBackgroundStyle(
@@ -1234,9 +1222,13 @@ final class AppSettings {
         playerBackgroundSaturation = defaults.object(
             forKey: Key.playerBackgroundSaturation
         ) as? Double ?? Self.defaultPlayerBackgroundSaturation
-        motionArtworkEnabled = defaults.object(forKey: Key.motionArtworkEnabled) as? Bool ?? true
+        let originalMotion = defaults.object(forKey: Key.motionArtworkEnabled) as? Bool ?? true
+        motionArtworkEnabled = originalMotion
+        lockMotionArtworkEnabled = defaults.object(forKey: Key.lockMotionArtworkEnabled) as? Bool ?? originalMotion
+        if defaults.object(forKey: Key.lockMotionArtworkEnabled) == nil {
+            defaults.set(originalMotion, forKey: Key.lockMotionArtworkEnabled)
+        }
         shrinksPausedArtwork = defaults.object(forKey: Key.shrinksPausedArtwork) as? Bool ?? true
-        usesMelismaRenderer = defaults.bool(forKey: "lyrics.useMelisma")
         let storedLyricsStyle = defaults.string(forKey: Key.lyricsStyle) ?? ""
         switch storedLyricsStyle {
         case "spotlight":
@@ -1401,9 +1393,6 @@ final class AppSettings {
                 forKey: Key.lyricsRomanizationDisplayMode
             ) ?? ""
         ) ?? .allLines
-        lyricsRomanizationReadingAlignment = defaults.object(
-            forKey: Key.lyricsRomanizationReadingAlignment
-        ) as? Bool ?? Self.defaultLyricsRomanizationReadingAlignment
         lyricsTranslationEnabled = defaults.object(forKey: Key.lyricsTranslationEnabled) as? Bool ?? true
         lyricsTranslationDisplayMode = LyricsTranslationDisplayMode(
             rawValue: defaults.string(forKey: Key.lyricsTranslationDisplayMode) ?? ""
@@ -1677,8 +1666,8 @@ final class AppSettings {
         playerBackgroundSaturation =
             Self.defaultPlayerBackgroundSaturation
         motionArtworkEnabled = true
+        lockMotionArtworkEnabled = true
         shrinksPausedArtwork = true
-        usesMelismaRenderer = false
         lyricsStyle = .appleMusic
         lyricsInterlude.reset()
         appleMusicLyricsInterfaceAutoHideDelay =
@@ -1725,8 +1714,6 @@ final class AppSettings {
         lyricsRomanizationOpacity =
             Self.defaultLyricsRomanizationOpacity
         lyricsRomanizationDisplayMode = .allLines
-        lyricsRomanizationReadingAlignment =
-            Self.defaultLyricsRomanizationReadingAlignment
         lyricsTranslationEnabled = true
         lyricsTranslationDisplayMode = .focusedLine
         lyricsTranslationFontScale = Self.defaultLyricsTranslationFontScale

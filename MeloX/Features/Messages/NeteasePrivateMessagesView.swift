@@ -134,9 +134,9 @@ private struct MessageInbox: View {
         .navigationTitle("ui.messages.inbox")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, isPresented: $searching, placement: .toolbar, prompt: "ui.messages.search")
-        .searchToolbarBehavior(.minimize)
+        .adaptiveSearchToolbar()
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+            if #available(iOS 26, *) { DefaultToolbarItem(kind: .search, placement: .topBarTrailing) }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     NavigationLink(value: NeteasePrivateMessageRoute.contacts) {

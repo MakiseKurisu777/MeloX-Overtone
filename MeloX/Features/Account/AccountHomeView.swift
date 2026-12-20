@@ -4,7 +4,6 @@ struct AccountHomeView: View {
     let initialProfile: AccountProfile
     let onOpenPlaylist: ((Playlist) -> Void)?
     let onOpenSettings: (() -> Void)?
-    let onOpenSongRecognition: (() -> Void)?
 
     @Environment(NeteaseAPI.self) private var api
     @Environment(\.colorScheme) private var systemColorScheme
@@ -22,8 +21,7 @@ struct AccountHomeView: View {
         initialDetail: AccountDetail? = nil,
         initialPlaylists: [Playlist] = [],
         onOpenPlaylist: ((Playlist) -> Void)? = nil,
-        onOpenSettings: (() -> Void)? = nil,
-        onOpenSongRecognition: (() -> Void)? = nil
+        onOpenSettings: (() -> Void)? = nil
     ) {
         let cachedAssets = ArtworkAccentColorProvider.cachedDetailAssets(
             for: initialProfile.artworkURL
@@ -31,7 +29,6 @@ struct AccountHomeView: View {
         self.initialProfile = initialProfile
         self.onOpenPlaylist = onOpenPlaylist
         self.onOpenSettings = onOpenSettings
-        self.onOpenSongRecognition = onOpenSongRecognition
         _detail = State(initialValue: initialDetail)
         _playlists = State(initialValue: initialPlaylists)
         _phase = State(initialValue: .loaded)
@@ -94,9 +91,9 @@ struct AccountHomeView: View {
                 .tint(.primary)
                 .accessibilityLabel("ui.messages.private.title")
             }
-            .sharedBackgroundVisibility(.visible)
+            .adaptiveToolbarBackground()
 
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
         }
 
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -106,18 +103,13 @@ struct AccountHomeView: View {
             .tint(.primary)
             .accessibilityLabel("ui.account.share_profile")
 
-            if let onOpenSettings, let onOpenSongRecognition {
-                Menu {
-                    Button("ui.settings.title", systemImage: "gearshape", action: onOpenSettings)
-                    Button("ui.recognition.title", systemImage: "waveform", action: onOpenSongRecognition)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .tint(.primary)
-                .accessibilityLabel("ui.common.more")
+            if let onOpenSettings {
+                Button("ui.settings.title", systemImage: "gearshape", action: onOpenSettings)
+                    .tint(.primary)
+                    .accessibilityIdentifier("account-settings")
             }
         }
-        .sharedBackgroundVisibility(.visible)
+        .adaptiveToolbarBackground()
     }
 
     private func loadArtworkAssets() async {

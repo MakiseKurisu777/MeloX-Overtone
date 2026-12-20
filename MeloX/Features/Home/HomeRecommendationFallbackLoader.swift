@@ -10,14 +10,12 @@ struct HomeRecommendationFallbackLoader {
     private let ownedPlaylists: [Playlist]
     private let favoritePlaylists: [Playlist]
     private let likedSong: Song?
-    private let includesPodcasts: Bool
 
     init(
         api: NeteaseAPI,
         library: LibraryStore,
         serverFeed: HomeRecommendationFeed,
-        region: HomeMusicRegion,
-        includesPodcasts: Bool
+        region: HomeMusicRegion
     ) {
         self.api = api
         self.serverFeed = serverFeed
@@ -27,7 +25,6 @@ struct HomeRecommendationFallbackLoader {
         ownedPlaylists = library.ownedPlaylists
         favoritePlaylists = library.favoritePlaylists
         likedSong = library.favoriteSongs.first
-        self.includesPodcasts = includesPodcasts
     }
 
     func load(
@@ -40,22 +37,19 @@ struct HomeRecommendationFallbackLoader {
         async let loadedTailored = tailoredSongs()
         async let loadedRoaming = roamingSongs()
         async let loadedSimilar = similarSongs()
-        async let loadedPrograms = podcastPrograms()
 
         let (
             recommended,
             trending,
             tailored,
             roaming,
-            similar,
-            programs
+            similar
         ) = await (
             loadedRecommended,
             loadedTrending,
             loadedTailored,
             loadedRoaming,
-            loadedSimilar,
-            loadedPrograms
+            loadedSimilar
         )
         guard !Task.isCancelled else { return [:] }
 
@@ -65,8 +59,7 @@ struct HomeRecommendationFallbackLoader {
             trending: trending,
             tailored: tailored,
             roaming: roaming,
-            similar: similar,
-            programs: programs
+            similar: similar
         )
     }
 
@@ -116,18 +109,6 @@ struct HomeRecommendationFallbackLoader {
                 id: likedSong.id,
                 limit: 12
             )
-        ) ?? []
-    }
-
-    private func podcastPrograms() async -> [PodcastProgram] {
-        guard includesPodcasts,
-              !serverFeed.contains(
-            .listenedPodcastRecommendations
-        ) else {
-            return []
-        }
-        return (
-            try? await api.recommendedPodcastPrograms(limit: 12)
         ) ?? []
     }
 
@@ -196,8 +177,7 @@ struct HomeRecommendationFallbackLoader {
         trending: HomeTrendingFallbacks,
         tailored: [Song],
         roaming: [Song],
-        similar: [Song],
-        programs: [PodcastProgram]
+        similar: [Song]
     ) -> [
         HomeRecommendationSlot: HomeRecommendationFallback
     ] {
@@ -257,10 +237,6 @@ struct HomeRecommendationFallbackLoader {
         result[.likedSongRecommendations] = fallback(
             .likedSongRecommendations,
             content: .songs(similar)
-        )
-        result[.listenedPodcastRecommendations] = fallback(
-            .listenedPodcastRecommendations,
-            content: .podcastPrograms(programs)
         )
         return result
     }

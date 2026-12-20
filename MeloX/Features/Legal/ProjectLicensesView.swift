@@ -28,10 +28,36 @@ struct ProjectLicensesView: View {
             }
 
             Section("ui.legal.section.licenses") {
-                ForEach(LegalDocument.allCases) { document in
-                    licenseLink(title: document.projectTitle, license: document.licenseName, document: document)
-                        .id(document.id)
-                }
+                licenseLink(
+                    title: "MeloX",
+                    license: L10n.string("ui.legal.license.gnu_gpl_v3"),
+                    document: .melox
+                )
+                licenseLink(
+                    title: "YesPlayMusic",
+                    license: L10n.string("ui.legal.license.mit"),
+                    document: .yesPlayMusic
+                )
+                licenseLink(
+                    title: L10n.string("ui.legal.netease_audio_fingerprint"),
+                    license: L10n.string("ui.legal.license.mit"),
+                    document: .neteaseAPI
+                )
+                licenseLink(
+                    title: "PV Tool",
+                    license: L10n.string("ui.legal.license.noncommercial"),
+                    document: .pvTool
+                )
+                licenseLink(
+                    title: "Source Han Serif CN",
+                    license: L10n.string("ui.legal.license.sil_ofl"),
+                    document: .sourceHanSerif
+                )
+                licenseLink(
+                    title: "BeatNet",
+                    license: L10n.string("ui.legal.license.cc_by"),
+                    document: .beatNet
+                )
             }
 
             Section {
@@ -124,9 +150,8 @@ struct ProjectLicensesView: View {
     }
 }
 
-enum LegalDocument: String, Identifiable, CaseIterable {
+enum LegalDocument: String, Identifiable {
     case melox
-    case melismaKit
     case yesPlayMusic
     case neteaseAPI
     case pvTool
@@ -135,33 +160,9 @@ enum LegalDocument: String, Identifiable, CaseIterable {
 
     var id: String { rawValue }
 
-    var projectTitle: String {
-        switch self {
-        case .melox: "MeloX"
-        case .melismaKit: "MelismaKit"
-        case .yesPlayMusic: "YesPlayMusic"
-        case .neteaseAPI: L10n.string("ui.legal.netease_audio_fingerprint")
-        case .pvTool: "PV Tool"
-        case .sourceHanSerif: "Source Han Serif CN"
-        case .beatNet: "BeatNet"
-        }
-    }
-
-    var licenseName: String {
-        switch self {
-        case .melox: L10n.string("ui.legal.license.gnu_gpl_v3")
-        case .melismaKit: "GNU AGPL v3"
-        case .yesPlayMusic, .neteaseAPI: L10n.string("ui.legal.license.mit")
-        case .pvTool: L10n.string("ui.legal.license.noncommercial")
-        case .sourceHanSerif: L10n.string("ui.legal.license.sil_ofl")
-        case .beatNet: L10n.string("ui.legal.license.cc_by")
-        }
-    }
-
     var title: String {
         switch self {
         case .melox: L10n.string("ui.legal.document.melox.title")
-        case .melismaKit: "MelismaKit"
         case .yesPlayMusic: L10n.string("ui.legal.document.yesplaymusic.title")
         case .neteaseAPI: L10n.string("ui.legal.document.netease_api.title")
         case .pvTool: L10n.string("ui.legal.document.pv_tool.title")
@@ -174,8 +175,6 @@ enum LegalDocument: String, Identifiable, CaseIterable {
         switch self {
         case .melox:
             L10n.string("ui.legal.document.melox.fallback")
-        case .melismaKit:
-            Self.bundledText(named: "MelismaKit-LICENSE", extension: "txt") ?? "GNU AGPL v3"
         case .yesPlayMusic:
             L10n.string("ui.legal.document.yesplaymusic.fallback")
         case .neteaseAPI:
@@ -198,8 +197,6 @@ enum LegalDocument: String, Identifiable, CaseIterable {
         switch self {
         case .melox:
             URL(string: "https://github.com/youshen2/MeloX/blob/master/LICENSE")
-        case .melismaKit:
-            URL(string: "https://github.com/kmgcc/melismakit")
         case .yesPlayMusic:
             URL(string: "https://github.com/qier222/YesPlayMusic/blob/main/LICENSE")
         case .neteaseAPI:

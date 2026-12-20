@@ -26,10 +26,10 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .discovery: L10n.string("ui.navigation.explore")
         case .radio: L10n.string("ui.navigation.podcasts")
         case .recent: L10n.string("ui.navigation.library.history")
-        case .songs: L10n.string("ui.common.songs")
+        case .songs: L10n.string("ui.navigation.library.liked_songs")
         case .playlists: L10n.string("ui.navigation.library.liked_playlists")
         case .artists: L10n.string("ui.library.artists.title")
-        case .albums: L10n.string("ui.common.albums")
+        case .albums: L10n.string("ui.navigation.library.liked_albums")
         case .podcasts: L10n.string("ui.navigation.library.podcasts")
         case .localMusic: L10n.string("ui.local_music.title")
         case .downloads: L10n.string("ui.navigation.downloads")
@@ -45,7 +45,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .discovery: "square.grid.2x2"
         case .radio: "dot.radiowaves.left.and.right"
         case .recent: "clock"
-        case .songs: "music.note"
+        case .songs: "heart"
         case .playlists: "music.note.list"
         case .artists: "music.mic"
         case .albums: "square.stack"
@@ -84,14 +84,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 enum DesktopRoute: Hashable {
     case album(Int)
     case artist(Int)
-    case profile(AccountProfile)
-    case listeningRank(Int)
-    case activity(InboxFeed)
-    case conversation(NeteaseMessageContact)
-    case artistCatalog(id: Int, name: String, kind: DesktopArtistCatalogKind)
     case dailySongs
-    case playlistCategory(String)
-    case releases
     case privateRoaming
     case playlist(Int)
     case podcast(Int)
@@ -137,17 +130,12 @@ enum DesktopSheet: Identifiable {
 @Observable
 final class DesktopUIState {
     var selection: DesktopSection = .home {
-        didSet {
-            path.removeAll()
-            if selection == .search { searchFocusRequest += 1 }
-        }
+        didSet { path.removeAll() }
     }
     var path: [DesktopRoute] = []
     var inspector: DesktopInspector?
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var sheet: DesktopSheet?
-    var searchFocusRequest = 0
-    var isConversationOpen = false
     var isSearchPresented = false
     var isPlayerHovered = false
     var isPlayerProgressHovered = false

@@ -39,7 +39,7 @@ struct MusicCollectionDetailLayoutView<Header: View, Tracks: View>: View {
 
                 List {
                     header()
-                        .padding(.horizontal, metrics.usesAdaptiveHeader ? MusicCollectionDetailMetrics.horizontalPadding : 0)
+                        .padding(.horizontal, metrics.usesAdaptiveHeader ? metrics.edge : 0)
                         .listRowInsets(.init())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -95,7 +95,11 @@ struct AdaptiveMusicCollectionHero: View {
                 HStack(alignment: .top, spacing: MusicCollectionDetailMetrics.columnSpacing) {
                     artwork
                     information
+                        #if CLARIA_PAD18
+                        .frame(minHeight: metrics.artworkSize, alignment: .center)
+                        #else
                         .frame(minHeight: metrics.artworkSize, alignment: .top)
+                        #endif
                 }
             } else {
                 VStack(alignment: .leading, spacing: 24) {
@@ -134,9 +138,11 @@ struct AdaptiveMusicCollectionHero: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            #if !CLARIA_PAD18
             if metrics.usesWideHeader {
                 Spacer(minLength: 16)
             }
+            #endif
             if let descriptionText {
                 ExpandablePlaylistDescription(description: descriptionText, horizontalPadding: 0)
                     .padding(.top, 12)
@@ -151,7 +157,9 @@ struct AdaptiveMusicCollectionHero: View {
             )
             .padding(.top, 8)
         }
+        #if !CLARIA_PAD18
         .padding(.top, metrics.usesWideHeader ? 24 : 0)
+        #endif
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

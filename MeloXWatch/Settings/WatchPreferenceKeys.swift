@@ -10,8 +10,6 @@ enum WatchPreferenceKey {
 
     static let showsTranslation = "melox.watch.showsTranslation"
     static let showsRomanization = "melox.watch.showsRomanization"
-    static let romanizationReadingAlignment =
-        "melox.watch.romanizationReadingAlignment"
     static let wordByWord = "melox.watch.wordByWord"
     static let lyricGlow = "melox.watch.lyricGlow"
     static let lyricGlowIntensity = "melox.watch.lyricGlowIntensity"

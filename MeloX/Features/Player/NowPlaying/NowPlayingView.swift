@@ -12,6 +12,7 @@ struct NowPlayingView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(LyricsStore.self) private var lyricsStore
+    @Environment(NeteaseAPI.self) private var api
 
     @State private var pageTransition: NowPlayingTransitionCoordinator
     @State private var showsLyricsControls = true
@@ -27,11 +28,12 @@ struct NowPlayingView: View {
     @State private var viewportSize = CGSize.zero
     @State private var showsFullScreenLyrics = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var entranceComplete = false
     @State private var readyMotionSource: ObjectIdentifier?
     @Namespace private var pageArtworkNamespace
 
     private var motionSource: MotionArtworkSource? {
-        guard settings.motionArtworkEnabled, !accessibilityReduceMotion,
+        guard entranceComplete, settings.motionArtworkEnabled, !accessibilityReduceMotion,
               let source = player.motionArtwork, source.songID == player.currentSong?.id
         else { return nil }
         return source
@@ -179,25 +181,33 @@ struct NowPlayingView: View {
             viewportSize = size
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            if #available(iOS 27.1, *) {
-                // Keep the inner-display layout stable while the fold flattens.
-                !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
-            } else {
-                false
-            }
+            false
         } action: { hasDivision in
             hasDisplayDivision = hasDivision
         }
         .background {
-            NowPlayingLyricSynchronizer(
-                lyrics: lyrics,
-                highlightedLyricID: $highlightedLyricID
-            )
+            if page == .lyrics || pageTransition.sourcePage == .lyrics
+                || pageTransition.lyricsOpacityTransition.isAnimating {
+                NowPlayingLyricSynchronizer(
+                    lyrics: lyrics,
+                    highlightedLyricID: $highlightedLyricID
+                )
+            }
         }
         .environment(\.showsFullScreenMotionArtwork, showsMotion)
         .keepsScreenAwake(keepsPlayerScreenAwake)
         .preferredColorScheme(.dark)
-        .task(id: beatAnalysisTaskID) {
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .task {
+            // Keep the static cover during the initial expansion.
+            if !accessibilityReduceMotion {
+                do { try await Task.sleep(for: MusicNavigationTransitionTiming.settleDelay) }
+                catch { return }
+            }
+            entranceComplete = true
+        }
+        .task(id: entranceComplete ? beatAnalysisTaskID : nil) {
+            guard entranceComplete else { return }
             await loadBeatTimeline()
         }
         .task(id: usesFullScreenTextPV) {
@@ -254,6 +264,9 @@ struct NowPlayingView: View {
         }
         .task(id: lyricsEntranceTaskID) {
             await presentLyricsEntrance()
+        }
+        .task(id: commentsPrefetchTaskID) {
+            await prefetchComments()
         }
         .onChange(of: motionSource.map(ObjectIdentifier.init)) { old, _ in
             if readyMotionSource == old { readyMotionSource = nil }
@@ -316,6 +329,10 @@ struct NowPlayingView: View {
             guard availability == .unavailable, page == .lyrics else { return }
             pageTransition.reset(to: .artwork)
         }
+        .onChange(of: canShowNowPlayingComments, initial: true) { _, available in
+            guard !available, page == .comments else { return }
+            pageTransition.reset(to: .artwork)
+        }
     }
 
     private var beatAnalysisTaskID:
@@ -350,9 +367,13 @@ struct NowPlayingView: View {
     private func portraitContent(for song: Song) -> some View {
         VStack(spacing: 0) {
             dismissalHandle
+                .padding(.bottom, -25)
+                .zIndex(1)
 
             pageContent(for: song)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+                .highPriorityGesture(collapseGesture, isEnabled: page == .artwork)
                 .overlay(alignment: .bottom) {
                     portraitPlayerControlsLayer(for: song)
                         .opacity(page == .queue && isReorderingQueue ? 0 : 1)
@@ -391,7 +412,8 @@ struct NowPlayingView: View {
     private func portraitPlayerControlsLayer(
         for song: Song
     ) -> some View {
-        ZStack(alignment: .bottom) {
+        let showsCoreControls = page != .comments && page != .queue
+        return ZStack(alignment: .bottom) {
             portraitPlayerControls(for: song)
                 .allowsHitTesting(!hidesLyricsControls)
                 .accessibilityHidden(hidesLyricsControls)
@@ -410,7 +432,12 @@ struct NowPlayingView: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(height: NowPlayingBottomControls.overlayHeight)
+        .frame(
+            height: showsCoreControls
+                ? NowPlayingBottomControls.overlayHeight
+                : NowPlayingBottomControls.compactHeight,
+            alignment: .bottom
+        )
     }
 
     private func portraitPlayerControls(for song: Song) -> some View {
@@ -420,7 +447,8 @@ struct NowPlayingView: View {
             showsLyricsUtilities: page == .lyrics && settings.lyricsStyle == .appleMusic,
             hasLyricsTranslations: lyrics.contains(where: \.hasTranslation),
             hasLyricsRomanizations: lyrics.contains(where: \.hasRomanization),
-            isInterfaceHidden: hidesLyricsControls
+            isInterfaceHidden: hidesLyricsControls,
+            showsCoreControls: page != .comments && page != .queue
         )
     }
 
@@ -429,6 +457,7 @@ struct NowPlayingView: View {
             get: { page },
             set: { newPage in
                 guard newPage != .lyrics || lyricsStore.availability(for: player.currentSong) == .available else { return }
+                guard newPage != .comments || canShowNowPlayingComments else { return }
                 pageTransition.select(
                     newPage,
                     usesAppleMusicLyrics:
@@ -439,6 +468,32 @@ struct NowPlayingView: View {
                 )
             }
         )
+    }
+
+    private var canShowNowPlayingComments: Bool {
+        guard let song = player.currentSong else { return false }
+        return !song.isPodcastProgram && song.id > 0
+    }
+
+    private var commentsPrefetchTaskID: Int? {
+        guard canShowNowPlayingComments else { return nil }
+        return player.currentSong?.id
+    }
+
+    private func prefetchComments() async {
+        guard let song = player.currentSong,
+              !song.isPodcastProgram,
+              song.id > 0 else { return }
+        let threadID = "R_SO_4_\(song.id)"
+        guard SongCommentsCache.page(threadID: threadID, sort: .popular) == nil else { return }
+        if let page = try? await api.resourceComments(
+            threadID: threadID,
+            sort: .popular,
+            cursor: "0",
+            page: 1
+        ).data {
+            SongCommentsCache.store(page, threadID: threadID, sort: .popular)
+        }
     }
 
     private var hidesLyricsControls: Bool {
@@ -489,6 +544,23 @@ struct NowPlayingView: View {
         page == .lyrics && settings.lyricsStyle.usesMonochromePlayerBackground
     }
 
+    // Prevent a dismissal drag from also activating the cover’s lyrics button.
+    private var collapseGesture: some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .global)
+            .onEnded { value in
+                guard !isReorderingQueue, !showsFullScreenLyrics,
+                      Self.shouldCollapse(translation: value.translation,
+                                          predicted: value.predictedEndTranslation) else { return }
+                dismiss()
+            }
+    }
+
+    static func shouldCollapse(translation: CGSize, predicted: CGSize) -> Bool {
+        let down = translation.height
+        guard down > abs(translation.width) * 1.25 else { return false }
+        return down >= 64 || (down >= 24 && predicted.height >= 140)
+    }
+
     private var dismissalHandle: some View {
         ZStack(alignment: .top) {
             Capsule()
@@ -497,8 +569,9 @@ struct NowPlayingView: View {
                 .padding(.top, 7)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 19, alignment: .top)
+        .frame(height: 44, alignment: .top)
         .contentShape(.rect)
+        .highPriorityGesture(collapseGesture)
         .onTapGesture {
             dismiss()
         }
@@ -519,15 +592,34 @@ struct NowPlayingView: View {
                 )
                 .clipped()
 
-            residentQueuePage(for: song)
+            if pageTransition.hasOpenedQueue {
+                residentQueuePage(for: song)
+                    .transition(.identity)
+            }
 
             if settings.lyricsStyle == .appleMusic {
-                residentAppleMusicLyricsPage(for: song)
+                if pageTransition.hasOpenedLyrics {
+                    residentAppleMusicLyricsPage(for: song)
+                        .transition(.identity)
+                }
             } else if page == .lyrics {
                 portraitLyricsPage(for: song)
                     .clipped()
                     .transition(
                         pageContentTransition(for: .lyrics)
+                    )
+            }
+
+            if page == .comments {
+                NowPlayingCommentsPage(
+                    song: song,
+                    presentation: .portrait,
+                    entersFromArtwork: pageTransition.sourcePage == .artwork
+                )
+                    .id(song.id)
+                    .clipped()
+                    .transition(
+                        pageContentTransition(for: .comments)
                     )
             }
 
@@ -575,6 +667,12 @@ struct NowPlayingView: View {
                                 .artworkResize
                                 .animation,
                         value: isPortraitArtworkExpanded
+                    )
+                    .animation(
+                        accessibilityReduceMotion
+                            ? nil
+                            : .smooth(duration: 0.30),
+                        value: page == .artwork
                     )
                 }
             }
@@ -828,6 +926,24 @@ struct NowPlayingView: View {
     private func pageContentTransition(
         for destination: NowPlayingPage
     ) -> AnyTransition {
+        if pageTransition.sourcePage == .comments,
+           pageTransition.destinationPage != .comments {
+            if pageTransition.destinationPage == .artwork,
+               !accessibilityReduceMotion {
+                return AnyTransition
+                    .scale(scale: 0.90, anchor: .center)
+                    .combined(with: .opacity)
+                    .animation(.easeInOut(duration: 0.18))
+            }
+            return accessibilityReduceMotion
+                ? .opacity
+                : .opacity.animation(.easeInOut(duration: 0.24))
+        }
+
+        if destination == .comments {
+            return .identity
+        }
+
         if NowPlayingPageTransition.isDirectLyricsQueueTransition(
             from: pageTransition.sourcePage,
             to: pageTransition.destinationPage

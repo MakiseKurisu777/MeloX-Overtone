@@ -28,7 +28,7 @@ private struct RowAction {
     }
 
     static func download(for song: Song, downloads: DownloadStore, settings: AppSettings) -> RowAction? {
-        guard song.musicSource == nil, AppFeatureAvailability.downloads, settings.isContentFeatureEnabled(.downloads),
+        guard AppFeatureAvailability.downloads, settings.isContentFeatureEnabled(.downloads),
               !downloads.contains(songID: song.id) else { return nil }
         if downloads.isDownloading(songID: song.id) {
             return RowAction(title: "ui.downloads.cancel", symbol: "xmark.circle", color: .blue) {
@@ -73,7 +73,6 @@ private struct SongRowSwipeActions: ViewModifier {
         case .action(let title, let action):
             return RowAction(title: title, symbol: "trash", color: .red, perform: action)
         case .library:
-            guard song.musicSource == nil else { return nil }
             if library.isLoggedIn && library.contains(song: song) {
                 return RowAction(title: "ui.song.unlike", symbol: "trash", color: .red) {
                     if library.contains(song: song) { library.toggle(song: song) }

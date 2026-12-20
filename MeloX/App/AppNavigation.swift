@@ -88,16 +88,12 @@ struct AlbumRouteContext: Hashable {
 }
 
 enum MusicRoute: Hashable {
-    case song(Song, section: SongDetailSection = .credits)
+    case song(Song)
     case playlist(PlaylistRouteContext)
     case toplist(PlaylistRouteContext)
     case playlistCategory(String)
     case album(AlbumRouteContext)
     case artist(Int)
-    case podcasts
-    case podcast(Podcast)
-    case podcastCategory(PodcastCategory)
-    case podcastProgram(PodcastProgram)
     case dailySongs
     case recentlyPlayed
     case newAlbums
@@ -120,10 +116,6 @@ enum MusicRoute: Hashable {
         case .song, .playlist, .toplist, .album, .artist:
             true
         case .playlistCategory,
-             .podcasts,
-             .podcast,
-             .podcastCategory,
-             .podcastProgram,
              .dailySongs,
              .recentlyPlayed,
              .newAlbums,
@@ -134,7 +126,7 @@ enum MusicRoute: Hashable {
 
     var transitionID: String {
         switch self {
-        case .song(let song, _):
+        case .song(let song):
             "song-\(song.id)"
         case .playlist(let context):
             "playlist-\(context.id)"
@@ -146,14 +138,6 @@ enum MusicRoute: Hashable {
             "album-\(context.id)"
         case .artist(let id):
             "artist-\(id)"
-        case .podcasts:
-            "podcasts"
-        case .podcast(let podcast):
-            "podcast-\(podcast.id)"
-        case .podcastCategory(let category):
-            "podcast-category-\(category.id)"
-        case .podcastProgram(let program):
-            "podcast-program-\(program.id)"
         case .recentlyPlayed:
             "recently-played"
         case .dailySongs:
@@ -171,15 +155,9 @@ enum MusicRoute: Hashable {
             context.coverURLString.flatMap(URL.init(string:))
         case .album(let context):
             context.picURL.flatMap(URL.init(string:))
-        case .podcast(let podcast):
-            podcast.artworkURL
-        case .podcastProgram(let program):
-            program.artworkURL
         case .song,
              .artist,
              .playlistCategory,
-             .podcasts,
-             .podcastCategory,
              .dailySongs,
              .recentlyPlayed,
              .newAlbums,
@@ -243,6 +221,7 @@ extension EnvironmentValues {
     }
 }
 
+
 enum PlayerPresentation: Hashable, Identifiable {
     case nowPlaying(initialPage: NowPlayingPage)
 
@@ -272,8 +251,8 @@ private struct MusicRouteDestination: View {
     @ViewBuilder
     var body: some View {
         switch route {
-        case .song(let song, let section):
-            SongDetailView(song: song, initialSection: section)
+        case .song(let song):
+            SongDetailView(song: song)
         case .playlist(let context):
             PlaylistDetailView(playlist: context)
         case .toplist(let context):
@@ -284,14 +263,6 @@ private struct MusicRouteDestination: View {
             AlbumDetailView(context: context)
         case .artist(let id):
             ArtistDetailView(id: id)
-        case .podcasts:
-            PodcastHomeView()
-        case .podcast(let podcast):
-            PodcastDetailView(podcast: podcast)
-        case .podcastCategory(let category):
-            PodcastCategoryView(category: category)
-        case .podcastProgram(let program):
-            PodcastProgramDetailView(program: program)
         case .recentlyPlayed:
             LibraryHistoryView(searchQuery: "")
                 .navigationTitle("ui.navigation.recently_played")

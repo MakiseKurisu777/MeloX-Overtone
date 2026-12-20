@@ -75,108 +75,22 @@ struct PlaybackSource { let location: String }
         precondition(order.ids == ["A", "", "B", preview])
         precondition(MusicSourceOrder(preferred: "disabled", enabled: enabled).ids == ["", "B", "A", preview])
         precondition(MusicSourceOrder(preferred: preview, enabled: enabled).ids.first == preview)
-
-        for enabledSources in [[], enabled] {
-            let nativeFirst = MusicSourceOrder(preferred: "", enabled: enabledSources)
-            var requests: [String] = []
-            let songs = try await nativeFirst.searchSongs(limit: 1) { id in
-                requests.append(id)
-                return [Song(id: 1), Song(id: 2)]
-            }
-            precondition(requests == [""] && songs.map(\.id) == [1])
-        }
-        try await checkCombinedCatalogs(order)
-        try await checkSearchFallback(order)
-        try await checkSearchCancellation(order)
-    }
-
-    static func checkCombinedCatalogs(_ order: MusicSourceOrder) async throws {
-        let catalogs = [
-            "A": [Song(id: -1, isrc: " us-abc-26-00001 "), Song(id: -2, isrc: "USABC2600002"),
-                  Song(id: -3, isrc: "invalid"), Song(id: -4)],
-            "": [Song(id: 1, isrc: code), Song(id: 2, isrc: "USABC2600003"),
-                 Song(id: 3, isrc: "invalid"), Song(id: 4)]
-        ]
-        let expected = [-1, -2, 2, -3, 3, -4, 4]
-        // Exercise both arrival orders. Only the first visible page unlocks the slower response.
-        for slow in ["A", ""] {
-            let fast = slow == "A" ? "" : "A"
-            let (gate, release) = AsyncStream<Void>.makeStream()
-            let watchdog = Task {
-                try await Task.sleep(for: .seconds(3))
-                release.finish()
-            }
-            defer { watchdog.cancel(); release.finish() }
-            var pages: [[Int]] = []
-            var visited: [String] = []
-            let songs = try await order.searchSongs(limit: 30, onPartial: { page in
-                pages.append(page.map(\.id))
-                release.yield(())
-            }) { id in
-                visited.append(id)
-                if id == slow {
-                    var signals = gate.makeAsyncIterator()
-                    let signal: Void? = await signals.next()
-                    precondition(signal != nil, "The fast catalog was hidden behind the slow catalog")
-                }
-                return catalogs[id] ?? []
-            }
-            precondition(visited.sorted() == ["", "A"])
-            precondition(pages == [catalogs[fast]!.map(\.id), expected])
-            precondition(songs.map(\.id) == expected)
-        }
-        let limited = try await order.searchSongs(limit: 3) { catalogs[$0] ?? [] }
-        precondition(limited.map(\.id) == Array(expected.prefix(3)))
-    }
-
-    static func checkSearchFallback(_ order: MusicSourceOrder) async throws {
-        let preview = MusicSourceOrder.iTunesPreviews
         var visited: [String] = []
-        let songs = try await order.searchSongs(limit: 5) { id in
+        let songs: [Int] = try await order.firstSongs { id in
             visited.append(id)
-            if id == "A" || id == "B" { throw Failure.unavailable }
-            return id == preview ? [Song(id: -5)] : []
-        }
-        precondition(visited.prefix(2).sorted() == ["", "A"] && visited.suffix(2) == ["B", preview])
-        precondition(songs.map(\.id) == [-5])
-        let nativeHit = try await order.searchSongs(limit: 5) { id in
             if id == "A" { throw Failure.unavailable }
-            precondition(id == "")
-            return [Song(id: 1)]
+            return id == "B" ? [1] : []
         }
-        precondition(nativeHit.map(\.id) == [1])
-        let noHits = try await order.searchSongs(limit: 5) { _ in [] }
-        precondition(noHits.isEmpty)
+        precondition(visited == ["A", "", "B"] && songs == [1])
+        visited.removeAll()
         do {
-            _ = try await order.searchSongs(limit: 5) { _ in throw Failure.unavailable }
+            let _: [Int] = try await order.firstSongs { id in visited.append(id); throw CancellationError() }
+            preconditionFailure("Cancelled query returned results")
+        } catch is CancellationError { precondition(visited == ["A"]) }
+        do {
+            let _: [Int] = try await order.firstSongs { _ in throw Failure.unavailable }
             preconditionFailure("All sources failed")
         } catch Failure.unavailable {}
-    }
-
-    static func checkSearchCancellation(_ order: MusicSourceOrder) async throws {
-        var pages: [[Int]] = []
-        let request = Task {
-            try await order.searchSongs(limit: 5, onPartial: { songs in
-                pages.append(songs.map(\.id))
-                withUnsafeCurrentTask { $0?.cancel() }
-            }) { id in
-                precondition(id == "" || id == "A", "Cancelled search requested a fallback")
-                return [Song(id: id == "" ? 1 : -1)]
-            }
-        }
-        do {
-            _ = try await request.value
-            preconditionFailure("Cancelled query returned results")
-        } catch is CancellationError { precondition(pages.count == 1) }
-
-        do {
-            _ = try await order.searchSongs(limit: 5) { id in
-                precondition(id == "" || id == "A", "Cancelled source triggered a fallback")
-                if id == "A" { throw CancellationError() }
-                return []
-            }
-            preconditionFailure("Provider cancellation was lost")
-        } catch is CancellationError {}
     }
 
     static func track(_ package: String, _ id: String, _ isrc: String?) -> Song {

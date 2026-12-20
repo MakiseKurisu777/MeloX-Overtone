@@ -286,8 +286,7 @@ final class PlayerStore {
             songs: snapshot.queue,
             currentIndex: snapshot.currentIndex,
             isShuffled: snapshot.isShuffled,
-            shuffledOrder: snapshot.shuffledOrder,
-            albumTrackCount: snapshot.albumTrackCount ?? 0
+            shuffledOrder: snapshot.shuffledOrder
         )
         currentSong = playbackQueue.currentSong
         duration = TimeInterval(currentSong?.durationMS ?? 0) / 1_000
@@ -441,17 +440,13 @@ final class PlayerStore {
         _ song: Song,
         in songs: [Song]? = nil,
         sourceID: Int? = nil,
-        startAt: TimeInterval = 0,
-        fullAlbum: Bool = false,
-        inListedOrder: Bool = false
+        startAt: TimeInterval = 0
     ) async {
         recordCurrentPlayback()
         isHeartModeActive = false
         if let songs, !songs.isEmpty {
-            if inListedOrder && isShuffled { toggleShuffle() }
             let index = songs.firstIndex(where: { $0.id == song.id }) ?? 0
-            playbackQueue.replace(with: songs, startingAt: index, isFullAlbum: fullAlbum)
-            if fullAlbum { updateQueueModeIndicator() }
+            playbackQueue.replace(with: songs, startingAt: index)
             historySourceID = sourceID
         } else if let existingIndex = queue.firstIndex(where: { $0.id == song.id }) {
             _ = playbackQueue.select(index: existingIndex)
@@ -468,11 +463,6 @@ final class PlayerStore {
             autoplay: true,
             startAt: playbackPosition
         )
-    }
-
-    func playAlbum(_ songs: [Song], id: Int, startingAt song: Song? = nil) async {
-        guard let first = song ?? songs.first else { return }
-        await play(first, in: songs, sourceID: id, fullAlbum: true)
     }
 
     func playAll(_ songs: [Song], sourceID: Int? = nil) async {
@@ -1227,10 +1217,6 @@ final class PlayerStore {
             self.duration = value
             self.updateNowPlayingState()
         }
-        engine.onQueuedTrackStarted = { [weak self] context in
-            self?.albumPreparation = nil
-            self?.completeAutoMixTransition(context: context)
-        }
         engine.onPlaybackEnded = { [weak self] in
             Task { @MainActor in
                 await self?.handlePlaybackEnded()
@@ -1656,7 +1642,6 @@ final class PlayerStore {
                 repeatMode: repeatMode.rawValue,
                 isShuffled: isShuffled,
                 shuffledOrder: playbackQueue.persistedShuffleOrder,
-                albumTrackCount: playbackQueue.albumTrackCount,
                 volume: volume,
                 historySourceID: historySourceID,
                 heartModeEnabled: isHeartModeActive,
@@ -1723,13 +1708,11 @@ final class PlayerStore {
             let recommendations = try await api.similarSongs(
                 id: currentSong.id
             )
-            guard isAutoplayEnabled, self.currentSong?.id == currentSong.id, playbackQueue.upcomingIndices(wraps: false).isEmpty else { return }
+            guard isAutoplayEnabled else { return }
             let existingSongIDs = Set(queue.map(\.id))
             let newSongs = recommendations.filter {
                 !existingSongIDs.contains($0.id)
             }
-            guard !newSongs.isEmpty else { return }
-            cancelAutoMixPreparation()
             playbackQueue.append(
                 contentsOf: Array(newSongs.prefix(25))
             )
@@ -1741,30 +1724,11 @@ final class PlayerStore {
         }
     }
 
-    @ObservationIgnored private var albumPreparation: Task<Void, Never>?
-
     private func prepareAutoMixIfNeeded() {
         let nextSong = upcomingQueueIndices.first.flatMap {
             queue.indices.contains($0)
                 ? queue[$0]
                 : nil
-        }
-        if playbackQueue.preservesAlbumTransition {
-            guard albumPreparation == nil, isPlaying, !isListenTogetherSessionActive, repeatMode != .one,
-                  duration > 0, duration - estimatedProgress() <= 90, let currentSong, let nextSong else { return }
-            albumPreparation = Task { [weak self] in
-                guard let self else { return }
-                let local = downloads.localPlaybackSource(songID: nextSong.id)
-                let source: PlaybackSource
-                if let local { source = local }
-                else if let remote = try? await api.playbackSource(for: nextSong) { source = remote }
-                else { return }
-                guard !Task.isCancelled, self.currentSong?.id == currentSong.id,
-                      playbackQueue.preservesAlbumTransition, upcomingQueueIndices.first.map({ queue[$0].id }) == nextSong.id else { return }
-                await engine.enqueue(PreparedAutoMixContext(outgoingSongID: currentSong.id, incomingSong: nextSong,
-                                                            source: source, sourceIsDownloaded: local != nil))
-            }
-            return
         }
         autoMixCoordinator.prepareIfNeeded(
             isEnabled:
@@ -1785,9 +1749,6 @@ final class PlayerStore {
     }
 
     private func cancelAutoMixPreparation() {
-        albumPreparation?.cancel()
-        albumPreparation = nil
-        engine.cancelQueuedEntry()
         autoMixTransitionProgress = nil
         autoMixTransitionKind = nil
         autoMixIncomingSongName = nil

@@ -97,9 +97,21 @@ final class FloatingLyricsController: NSObject {
             if isPossible != pictureInPicturePossible {
                 isPossible = pictureInPicturePossible
             }
+            #if CLARIA_PAD18
+            // The PiP source is offscreen during normal browsing. Playback time alone
+            // must not cause a new 960 x 320 ImageRenderer snapshot in that state.
+            if isActive || pictureInPictureStartTask != nil {
+                refreshArtworkIfNeeded()
+                synchronizePlaybackState()
+                refreshFrame()
+            } else {
+                synchronizePlaybackState()
+            }
+            #else
             refreshArtworkIfNeeded()
             synchronizePlaybackState()
             refreshFrame()
+            #endif
 
             do {
                 try await Task.sleep(

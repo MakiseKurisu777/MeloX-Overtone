@@ -12,12 +12,16 @@ struct NowPlayingTabletPageSwitcher: View {
             if player.currentSong?.isPodcastProgram != true {
                 switchButton(.lyrics, systemImage: "quote.bubble", title: "ui.settings.lyrics.title")
                     .modifier(NowPlayingLyricsButtonAvailability(song: player.currentSong))
+
+                if (player.currentSong?.id ?? 0) > 0 {
+                    switchButton(.comments, systemImage: "text.bubble", title: "ui.comments.title")
+                }
             }
 
             switchButton(.queue, systemImage: "list.bullet", title: "ui.player.queue")
         }
         .padding(4)
-        .glassEffect(.clear.interactive(), in: .capsule)
+        .adaptiveGlass(clear: true, in: .capsule)
     }
 
     private func switchButton(

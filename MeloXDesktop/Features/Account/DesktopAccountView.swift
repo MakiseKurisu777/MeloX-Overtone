@@ -15,17 +15,6 @@ struct DesktopAccountView: View {
                 .padding(.bottom, 20)
 
             if let profile = model.library.profile {
-                Button {
-                    dismiss()
-                    model.ui.navigate(to: .profile(profile))
-                } label: {
-                    HStack {
-                        DesktopCircularArtworkView(url: profile.artworkURL).frame(width: 64, height: 64)
-                        Text(profile.nickname).font(.title.bold())
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                    }.padding(.horizontal, 24)
-                }.buttonStyle(.plain).padding(.bottom, 18)
                 loggedInContent(profile)
             } else if model.library.isLoggedIn {
                 Color.clear
@@ -33,11 +22,10 @@ struct DesktopAccountView: View {
                     .task { await model.library.refresh(force: true) }
             } else {
                 ContentUnavailableView {
-                    Label("ui.desktop.appearance.guest", systemImage: "person.crop.circle")
+                    Label("ui.account.login_netease", systemImage: "person.crop.circle.badge.plus")
                 } description: {
                     Text("ui.desktop.account.login_message")
                 } actions: {
-                    Button("ui.desktop.account.settings") { dismiss(); openSettings() }
                     Button("ui.common.login") { model.ui.sheet = .login }
                         .buttonStyle(.borderedProminent)
                 }
@@ -64,30 +52,101 @@ struct DesktopAccountView: View {
     }
 
     private func loggedInContent(_ profile: AccountProfile) -> some View {
-        Form {
-            Section {
-                Button("ui.messages.private.title") {
+        VStack(spacing: 12) {
+            accountGroup {
+                VStack(spacing: 0) {
+                    accountAction(L10n.string("ui.messages.private.title")) {
+                        model.ui.sheet = nil
+                        model.ui.navigate(to: .section(.messages))
+                    }
+
+                    if model.isSectionEnabled(.cloud) {
+                        Divider()
+                            .padding(.leading, 12)
+                        accountAction(L10n.string("ui.navigation.cloud")) {
+                            model.ui.sheet = nil
+                            model.ui.navigate(to: .section(.cloud))
+                        }
+                    }
+
+                    if model.isSectionEnabled(.downloads) {
+                        Divider()
+                            .padding(.leading, 12)
+                        accountAction(L10n.string("ui.navigation.downloads")) {
+                            model.ui.sheet = nil
+                            model.ui.navigate(to: .section(.downloads))
+                        }
+                    }
+                }
+            }
+
+            accountGroup {
+                accountAction(L10n.string("ui.desktop.account.settings")) {
                     dismiss()
-                    model.ui.navigate(to: .section(.messages))
-                }
-                if model.isSectionEnabled(.cloud) {
-                    Button("ui.navigation.cloud") { dismiss(); model.ui.navigate(to: .section(.cloud)) }
-                }
-                if model.isSectionEnabled(.downloads) {
-                    Button("ui.navigation.downloads") { dismiss(); model.ui.navigate(to: .section(.downloads)) }
+                    openSettings()
                 }
             }
-            Section {
-                Button("ui.desktop.account.settings") { dismiss(); openSettings() }
-                Button("ui.settings.account.logout", role: .destructive) { showsLogoutConfirmation = true }
+
+            accountGroup {
+                Button {
+                    showsLogoutConfirmation = true
+                } label: {
+                    HStack {
+                        Text("ui.settings.account.logout")
+                        Spacer()
+                        Text(profile.nickname)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12)
+                    .frame(height: 42)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
+
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
+        .padding(.horizontal, 20)
+    }
+
+    private func accountAction(
+        _ title: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private var doneButton: some View {
         Button("ui.common.done") { dismiss() }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
+            .buttonStyle(.plain)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .frame(width: 80, height: 30)
+            .background(.red, in: .capsule)
+            .contentShape(.capsule)
+    }
+
+    private func accountGroup<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .background(
+                Color.primary.opacity(0.045),
+                in: .rect(cornerRadius: 12, style: .continuous)
+            )
     }
 }

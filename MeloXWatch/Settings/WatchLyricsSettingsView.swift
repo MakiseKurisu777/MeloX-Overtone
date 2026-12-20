@@ -5,8 +5,6 @@ struct WatchLyricsSettingsView: View {
     private var showsTranslation = true
     @AppStorage(WatchPreferenceKey.showsRomanization)
     private var showsRomanization = false
-    @AppStorage(WatchPreferenceKey.romanizationReadingAlignment)
-    private var romanizationReadingAlignment = true
     @AppStorage(WatchPreferenceKey.wordByWord)
     private var wordByWord = true
     @AppStorage(WatchPreferenceKey.lyricGlow)
@@ -49,12 +47,6 @@ struct WatchLyricsSettingsView: View {
                 Toggle("ui.watch.lyrics.word_highlight", isOn: $wordByWord)
                 Toggle("ui.settings.floating_lyrics.show_translation", isOn: $showsTranslation)
                 Toggle("ui.settings.lyrics.content.show_romanization", isOn: $showsRomanization)
-
-                Toggle(
-                    "ui.settings.lyrics.content.romanization_reading_alignment",
-                    isOn: $romanizationReadingAlignment
-                )
-                .disabled(!showsRomanization)
 
                 LabeledContent(
                     "ui.settings.lyrics.content.romanization_size",

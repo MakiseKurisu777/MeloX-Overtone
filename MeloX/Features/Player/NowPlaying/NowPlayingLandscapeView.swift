@@ -167,36 +167,39 @@ struct NowPlayingLandscapeView: View {
 
     private var pageContent: some View {
         ZStack {
-            NowPlayingQueuePage(
-                song: song,
-                presentation: .landscape,
-                artworkNamespace: artworkNamespace
-            )
-            .nowPlayingQueuePagePresentation(
-                visualState:
-                    NowPlayingPageTransition.motion
-                        .residentQueueState(
-                            selectedPage: page,
-                            transition: pageTransition.transition
-                        ),
-                opacityTransition:
-                    pageTransition.queueOpacityTransition,
-                spatialTransition:
-                    pageTransition.queueSpatialTransition,
-                opacitySpec:
-                    pageTransition.queueOpacityTransition
-                        .targetProgress >= 1
-                        ? NowPlayingPageTransition.motion
-                            .queueOpacityPresentation
-                        : NowPlayingPageTransition.motion
-                            .queueOpacityDismissal,
-                presentationScale:
-                    NowPlayingPageTransition.motion
-                        .queuePresentationScale,
-                reducesMotion: accessibilityReduceMotion
-            )
-            .allowsHitTesting(page == .queue)
-            .accessibilityHidden(page != .queue)
+            if pageTransition.hasOpenedQueue {
+                NowPlayingQueuePage(
+                    song: song,
+                    presentation: .landscape,
+                    artworkNamespace: artworkNamespace
+                )
+                .nowPlayingQueuePagePresentation(
+                    visualState:
+                        NowPlayingPageTransition.motion
+                            .residentQueueState(
+                                selectedPage: page,
+                                transition: pageTransition.transition
+                            ),
+                    opacityTransition:
+                        pageTransition.queueOpacityTransition,
+                    spatialTransition:
+                        pageTransition.queueSpatialTransition,
+                    opacitySpec:
+                        pageTransition.queueOpacityTransition
+                            .targetProgress >= 1
+                            ? NowPlayingPageTransition.motion
+                                .queueOpacityPresentation
+                            : NowPlayingPageTransition.motion
+                                .queueOpacityDismissal,
+                    presentationScale:
+                        NowPlayingPageTransition.motion
+                            .queuePresentationScale,
+                    reducesMotion: accessibilityReduceMotion
+                )
+                .allowsHitTesting(page == .queue)
+                .accessibilityHidden(page != .queue)
+                .transition(.identity)
+            }
 
             if page == .artwork {
                 landscapeArtworkControls
@@ -204,7 +207,9 @@ struct NowPlayingLandscapeView: View {
             }
 
             if settings.lyricsStyle == .appleMusic {
-                residentAppleMusicLyricsPage
+                if pageTransition.hasOpenedLyrics {
+                    residentAppleMusicLyricsPage.transition(.identity)
+                }
             } else if page == .lyrics {
                 NowPlayingLyricsPage(
                     song: song,
@@ -225,6 +230,12 @@ struct NowPlayingLandscapeView: View {
                     onInterfaceInteraction()
                 }
                 .transition(.opacity)
+            }
+
+            if page == .comments {
+                NowPlayingCommentsPage(song: song, presentation: .landscape)
+                    .id(song.id)
+                    .transition(.opacity)
             }
         }
     }

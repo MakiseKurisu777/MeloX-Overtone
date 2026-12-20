@@ -12,10 +12,34 @@ struct CommentDiscussion: Identifiable {
     var id: String { "\(threadID):\(commentID ?? 0)" }
 }
 
+enum SongCommentsPresentation: Equatable {
+    case sheet
+    case player
+}
+
 struct SongCommentsView: View {
     @Environment(NeteaseAPI.self) private var api
     @Environment(LibraryStore.self) private var library
     let discussion: CommentDiscussion
+    let presentation: SongCommentsPresentation
+
+    init(
+        discussion: CommentDiscussion,
+        presentation: SongCommentsPresentation = .sheet
+    ) {
+        self.discussion = discussion
+        self.presentation = presentation
+        if let cached = SongCommentsCache.page(threadID: discussion.threadID, sort: .popular) {
+            let roots = (cached.comments ?? []).filter(\.isRoot)
+            _displayedSort = State(initialValue: .popular)
+            _firstPages = State(initialValue: [.popular: cached])
+            _comments = State(initialValue: roots)
+            _total = State(initialValue: max(0, cached.totalCount))
+            _nextCursor = State(initialValue: cached.hasMore && cached.cursor != "0" ? cached.cursor : nil)
+            _nextPage = State(initialValue: 2)
+            _phase = State(initialValue: .loaded)
+        }
+    }
 
     @State private var sort: SongCommentSort = .popular
     @State private var displayedSort: SongCommentSort?
@@ -27,7 +51,7 @@ struct SongCommentsView: View {
     @State private var nextPage = 1
     @State private var phase: LoadingPhase = .loading
     @State private var generation = UUID()
-    @State private var hasScrolled = false
+    @State private var scrollPosition = ScrollPosition()
     @State private var sending = false
     @State private var replyTarget: CommentReplyTarget?
     @State private var floorEdits: [Int64: SongCommentEdits] = [:]
@@ -51,43 +75,98 @@ struct SongCommentsView: View {
         return posted + comments.filter { !edits.deletedIDs.contains($0.id) && $0.id != locatedComment?.id }
     }
 
-    private enum ScrollAnchor {
-        case header
-        case notification
-    }
-
     var body: some View {
-        ScrollViewReader { proxy in
-            commentScrollView(proxy)
-        }
-    }
-
-    private func commentScrollView(_ proxy: ScrollViewProxy) -> some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 0) {
-                songHero.id(ScrollAnchor.header)
-                commentList
+        VStack(spacing: 0) {
+            if presentation == .player {
+                playerHeader
             }
-            #if os(macOS)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            #else
-            .containerRelativeFrame(.horizontal)
-            #endif
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    if presentation == .sheet {
+                        songHero
+                    }
+                    LazyVStack(alignment: .leading, spacing: presentation == .player ? 20 : 0) {
+                        if presentation == .sheet {
+                            sortPicker
+                                .padding(.vertical, 6)
+                        }
+
+                        if total > 0 && presentation == .sheet {
+                        Text(L10n.format("ui.comments.count", total))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 8)
+                    }
+
+                    if let locatedComment, !edits.deletedIDs.contains(locatedComment.id) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("ui.messages.related_comments")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(presentation == .player ? Color.white.opacity(0.55) : Color.secondary)
+                            thread(for: locatedComment)
+                        }
+                        .padding(12)
+                        .background {
+                            if presentation == .player {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(.white.opacity(0.08))
+                            } else {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(Color(uiColor: .systemBackground))
+                            }
+                        }
+                        .id("notification-comment")
+                        .accessibilityIdentifier("notification-comment-\(locatedComment.id)")
+                    } else if locating {
+                        ProgressView("ui.comments.loading")
+                    } else if let locationError {
+                        VStack(alignment: .leading) {
+                            Text(locationError).font(.footnote).foregroundStyle(.secondary)
+                            Button("ui.common.retry") { Task { await locateComment() } }
+                        }
+                    }
+
+                    ForEach(visibleComments) { root in thread(for: root) }
+
+                    switch phase {
+                    case .failed(let message):
+                        VStack(spacing: 8) {
+                            Text(message).font(.caption).foregroundStyle(.secondary)
+                            Button("ui.common.retry") { Task { await loadPage(reset: nextPage == 1) } }
+                        }
+                    case .loading:
+                        ProgressView("ui.comments.loading")
+                    case .loaded:
+                        if let nextCursor {
+                            ProgressView("ui.comments.loading_more")
+                                .task(id: nextCursor) { await loadPage(reset: false) }
+                        } else if visibleComments.isEmpty && locatedComment == nil {
+                            ContentUnavailableView("ui.comments.empty", systemImage: "bubble.left")
+                        }
+                    }
+                }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, presentation == .player ? 0 : 16)
+                    .padding(.bottom, presentation == .player ? 12 : 16)
+                }
+            }
+            .defaultScrollAnchor(.top, for: .initialOffset)
+            .scrollPosition($scrollPosition)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await loadPage(reset: true) }
+            .scrollIndicators(presentation == .player ? .hidden : .automatic)
+
+            if presentation == .player {
+                composer
+            }
         }
-        .contentMargins(.top, 0, for: .scrollContent)
-        #if os(iOS)
-        .scrollDismissesKeyboard(.interactively)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectHidden(!hasScrolled, for: .top)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top > 0.5
-        } action: { _, scrolled in
-            hasScrolled = scrolled
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background {
+            if presentation == .sheet {
+                Color(uiColor: .systemGray6)
+            }
         }
-        .background(Color(uiColor: .systemGray6))
-        #else
-        .background(Color(nsColor: .windowBackgroundColor))
-        #endif
         .task(id: sort) {
             generation = UUID()
             displayedSort = sort
@@ -101,30 +180,17 @@ struct SongCommentsView: View {
                 await loadPage(reset: true)
             }
         }
-        .task(id: discussion.threadID) { await loadSongMetadata() }
+        .task(id: discussion.threadID) {
+            guard presentation == .sheet else { return }
+            await loadSongMetadata()
+        }
         .task(id: discussion.id) { await locateComment() }
         .onChange(of: locatedComment?.id) { _, id in
-            if let id, id == discussion.commentID {
-                proxy.scrollTo(ScrollAnchor.notification, anchor: .center)
-            }
+            if id != nil { scrollPosition.scrollTo(id: "notification-comment", anchor: .center) }
         }
-        .refreshable { await loadPage(reset: true) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SongCommentComposer(threadID: discussion.threadID, replyTarget: $replyTarget, isSending: $sending) { comment, target in
-                if let target {
-                    floorEdits[target.rootID, default: SongCommentEdits()].add(comment)
-                    firstPages.removeAll()
-                    return
-                }
-                edits.add(comment)
-                total += 1
-                firstPages.removeAll()
-                proxy.scrollTo(ScrollAnchor.header, anchor: .top)
-                if sort == .latest {
-                    await loadPage(reset: true)
-                } else {
-                    sort = .latest
-                }
+            if presentation == .sheet {
+                composer
             }
         }
         .confirmationDialog("ui.comments.confirm_delete", isPresented: Binding(
@@ -142,63 +208,63 @@ struct SongCommentsView: View {
         )) { Button("ui.common.ok", role: .cancel) {} } message: { Text(deletionError ?? "") }
     }
 
-    private var commentList: some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            Picker("ui.comments.title", selection: $sort) {
-                Text("ui.comments.popular").tag(SongCommentSort.popular)
-                Text("ui.comments.latest").tag(SongCommentSort.latest)
+    private var composer: some View {
+        SongCommentComposer(
+            threadID: discussion.threadID,
+            replyTarget: $replyTarget,
+            isSending: $sending,
+            horizontalPadding: presentation == .player ? 0 : 32,
+            usesPlayerStyle: presentation == .player
+        ) { comment, target in
+            SongCommentsCache.remove(threadID: discussion.threadID)
+            if let target {
+                floorEdits[target.rootID, default: SongCommentEdits()].add(comment)
+                firstPages.removeAll()
+                return
             }
-            .pickerStyle(.segmented)
-            .animation(.default, value: sort)
-            .padding(.vertical, 6)
-
-            if total > 0 {
-                Text(L10n.format("ui.comments.count", total))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
-            }
-
-            if let locatedComment, !edits.deletedIDs.contains(locatedComment.id) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("ui.messages.related_comments")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    thread(for: locatedComment)
-                }
-                .padding(12)
-                .background(.background, in: .rect(cornerRadius: 14))
-                .id(ScrollAnchor.notification)
-                .accessibilityIdentifier("notification-comment-\(locatedComment.id)")
-            } else if locating {
-                ProgressView("ui.comments.loading")
-            } else if let locationError {
-                VStack(alignment: .leading) {
-                    Text(locationError).font(.footnote).foregroundStyle(.secondary)
-                    Button("ui.common.retry") { Task { await locateComment() } }
-                }
-            }
-
-            ForEach(visibleComments) { root in thread(for: root) }
-
-            switch phase {
-            case .failed(let message):
-                VStack(spacing: 8) {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
-                    Button("ui.common.retry") { Task { await loadPage(reset: nextPage == 1) } }
-                }
-            case .loading:
-                ProgressView("ui.comments.loading")
-            case .loaded:
-                if let nextCursor {
-                    ProgressView("ui.comments.loading_more")
-                        .task(id: nextCursor) { await loadPage(reset: false) }
-                } else if visibleComments.isEmpty && locatedComment == nil {
-                    ContentUnavailableView("ui.comments.empty", systemImage: "bubble.left")
-                }
+            edits.add(comment)
+            total += 1
+            firstPages.removeAll()
+            scrollPosition.scrollTo(edge: .top)
+            if sort == .latest {
+                await loadPage(reset: true)
+            } else {
+                sort = .latest
             }
         }
-        .padding(.horizontal, 16)
+    }
+
+    private var playerHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("ui.comments.player_title")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            playerSortPicker
+                .frame(width: 164)
+        }
+        .padding(.top, 2)
         .padding(.bottom, 16)
+    }
+
+    private var playerSortPicker: some View {
+        Picker("ui.comments.player_title", selection: $sort) {
+            Text("ui.comments.sort_popular").tag(SongCommentSort.popular)
+            Text("ui.comments.sort_latest").tag(SongCommentSort.latest)
+        }
+        .pickerStyle(.segmented)
+        .animation(.default, value: sort)
+    }
+
+    private var sortPicker: some View {
+        Picker("ui.comments.title", selection: $sort) {
+            Text("ui.comments.popular").tag(SongCommentSort.popular)
+            Text("ui.comments.latest").tag(SongCommentSort.latest)
+        }
+        .pickerStyle(.segmented)
+        .animation(.default, value: sort)
     }
 
     private func locateComment() async {
@@ -235,7 +301,8 @@ struct SongCommentsView: View {
     private func thread(for root: SongComment) -> some View {
         SongCommentThread(
             threadID: discussion.threadID, root: root,
-            featured: sort == .popular && root.id == comments.first?.id,
+            featured: presentation == .sheet && sort == .popular && root.id == comments.first?.id,
+            style: presentation == .player ? .player : .standard,
             avatarPrefetcher: avatarPrefetcher,
             deletedIDs: edits.deletedIDs,
             localReplies: Binding(
@@ -320,7 +387,7 @@ struct SongCommentsView: View {
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 20)
-            .padding(.top, 56)
+            .padding(.top, 20)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
@@ -355,7 +422,10 @@ struct SongCommentsView: View {
             let result = try await api.resourceComments(threadID: discussion.threadID, sort: requestedSort, cursor: cursor, page: page).data
             try Task.checkCancellation()
             guard generation == request, sort == requestedSort else { return }
-            if reset { firstPages[requestedSort] = result }
+            if reset {
+                firstPages[requestedSort] = result
+                SongCommentsCache.store(result, threadID: discussion.threadID, sort: requestedSort)
+            }
             apply(result, cursor: cursor, page: page)
         } catch {
             guard !Task.isCancelled, generation == request, sort == requestedSort else { return }
@@ -381,6 +451,8 @@ private struct SongCommentComposer: View {
     let threadID: String
     @Binding var replyTarget: CommentReplyTarget?
     @Binding var isSending: Bool
+    var horizontalPadding: CGFloat = 32
+    var usesPlayerStyle = false
     let onPosted: (SongComment, CommentReplyTarget?) async -> Void
 
     @Environment(NeteaseAPI.self) private var api
@@ -391,39 +463,24 @@ private struct SongCommentComposer: View {
     @State private var sendError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let target = replyTarget {
-                HStack {
-                    Text(L10n.format("ui.comments.replying_to", target.comment.user.nickname))
-                        .lineLimit(1)
-                    Spacer()
-                    Button { replyTarget = nil } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("ui.common.cancel")
-                        .disabled(isSending)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+        Group {
+            if usesPlayerStyle {
+                composerContent
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.top, 4)
+                    .padding(.bottom, 4)
+            } else {
+                composerContent
+                    .adaptiveGlass(clear: false, in: .rect(cornerRadius: 24))
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, 6)
             }
-            inputRow
         }
         .onChange(of: replyTarget) { _, target in
             if target != nil { isFocused = true }
         }
-        #if os(macOS)
-        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-        #else
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
-        #endif
-        .padding(.horizontal, 32)
-        .padding(.vertical, 6)
         .sheet(isPresented: $showsLogin) {
-            #if os(macOS)
-            DesktopLoginView()
-            #else
             NavigationStack { NeteaseLoginView() }
-            #endif
         }
         .alert("ui.comments.send_failed", isPresented: Binding(
             get: { sendError != nil },
@@ -435,32 +492,88 @@ private struct SongCommentComposer: View {
         }
     }
 
-    private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            TextField("ui.comments.write", text: $draft, axis: .vertical)
-                .lineLimit(1...4)
-                .textFieldStyle(.plain)
-                .padding(.leading, 16)
-                .padding(.vertical, 12)
-                .focused($isFocused)
-                .disabled(isSending)
-
-            Button(action: send) {
-                Group {
-                    if isSending {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title)
-                    }
+    private var composerContent: some View {
+        VStack(alignment: .leading, spacing: usesPlayerStyle ? 8 : 0) {
+            if let target = replyTarget {
+                HStack {
+                    Text(L10n.format("ui.comments.replying_to", target.comment.user.nickname))
+                        .lineLimit(1)
+                    Spacer()
+                    Button { replyTarget = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("ui.common.cancel")
+                        .disabled(isSending)
                 }
-                .frame(width: 44, height: 44)
+                .font(.caption)
+                .foregroundStyle(usesPlayerStyle ? Color.white.opacity(0.65) : Color.secondary)
+                .padding(.horizontal, usesPlayerStyle ? 0 : 16)
+                .padding(.top, 8)
             }
-            .disabled(trimmedDraft.isEmpty || isSending)
-            .accessibilityLabel("ui.common.send")
+            inputRow
         }
-        .padding(.trailing, 2)
+    }
 
+    @ViewBuilder
+    private var inputRow: some View {
+        if usesPlayerStyle {
+            HStack(alignment: .bottom, spacing: 12) {
+                TextField("ui.comments.write", text: $draft, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.plain)
+                    .padding(12)
+                    .background(
+                        .white.opacity(0.09),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .focused($isFocused)
+                    .disabled(isSending)
+
+                Button(action: send) {
+                    Group {
+                        if isSending {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 17, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(
+                        .white.opacity(trimmedDraft.isEmpty || isSending ? 0.45 : 0.95)
+                    )
+                    .frame(width: 42, height: 42)
+                    .background(.white.opacity(0.15), in: Circle())
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(trimmedDraft.isEmpty || isSending)
+                .accessibilityLabel("ui.common.send")
+            }
+        } else {
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("ui.comments.write", text: $draft, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.plain)
+                    .padding(.leading, 16)
+                    .padding(.vertical, 12)
+                    .focused($isFocused)
+                    .disabled(isSending)
+
+                Button(action: send) {
+                    Group {
+                        if isSending {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.title)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                }
+                .disabled(trimmedDraft.isEmpty || isSending)
+                .accessibilityLabel("ui.common.send")
+            }
+            .padding(.trailing, 2)
+        }
     }
 
     private var trimmedDraft: String {
@@ -499,7 +612,6 @@ private struct SongCommentComposer: View {
     }
 }
 
-#if os(iOS)
 struct SongCommentsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openMusicRoute) private var openMusicRoute
@@ -518,7 +630,7 @@ struct SongCommentsSheet: View {
     var body: some View {
         NavigationStack {
             SongCommentsView(discussion: discussion)
-                .ignoresSafeArea(.container, edges: .top)
+                .navigationTitle("ui.comments.title")
                 .musicDestinations(in: navigationNamespace) { playlist in
                     selectedPlaylist = playlist
                     dismiss()
@@ -546,4 +658,3 @@ struct SongCommentsSheet: View {
         }
     }
 }
-#endif

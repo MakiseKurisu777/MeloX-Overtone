@@ -2,33 +2,7 @@ import AudioToolbox
 import CoreAudio
 import Dispatch
 
-nonisolated struct DesktopBluetoothOutput: Equatable, Sendable {
-    let id: String
-    let name: String
-}
-
 nonisolated enum DesktopSystemVolumeController {
-    static func bluetoothOutput() -> DesktopBluetoothOutput? {
-        guard let device = defaultOutputDevice() else { return nil }
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        var transport: UInt32 = 0
-        var size = UInt32(MemoryLayout.size(ofValue: transport))
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr,
-              [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport) else { return nil }
-        func string(_ selector: AudioObjectPropertySelector) -> String? {
-            var property = address
-            property.mSelector = selector
-            var value: Unmanaged<CFString>?
-            var length = UInt32(MemoryLayout.size(ofValue: value))
-            guard AudioObjectGetPropertyData(device, &property, 0, nil, &length, &value) == noErr else { return nil }
-            return value?.takeRetainedValue() as String?
-        }
-        guard let id = string(kAudioDevicePropertyDeviceUID), let name = string(kAudioObjectPropertyName) else { return nil }
-        return DesktopBluetoothOutput(id: id, name: name)
-    }
-
     static func volume() -> Double? {
         guard let deviceID = defaultOutputDevice() else { return nil }
 
@@ -326,9 +300,6 @@ nonisolated final class DesktopSystemVolumeObservation: @unchecked Sendable {
     private func defaultOutputDeviceDidChange() {
         guard let volumeListener else { return }
         replaceDeviceObservation(using: volumeListener)
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .desktopOutputChanged, object: nil)
-        }
         publishVolume()
     }
 
@@ -379,9 +350,4 @@ nonisolated final class DesktopSystemVolumeObservation: @unchecked Sendable {
     private func publishVolume() {
         changeHandler(DesktopSystemVolumeController.volume())
     }
-}
-
-
-extension Notification.Name {
-    static let desktopOutputChanged = Notification.Name("OvertoneDesktopOutputChanged")
 }

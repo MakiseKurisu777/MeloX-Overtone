@@ -1,3 +1,10 @@
+> [!NOTE]
+> **Claria Pad18 衍生分支（公开 fork）**
+> 本仓库是 [AritxOnly/MeloX-Overtone](https://github.com/AritxOnly/MeloX-Overtone) 的公开衍生版，重点适配 **iPadOS 18.7.2** 的播放器布局、歌词页、评论与动画体验。
+> - 下载未签名 IPA：[Releases](https://github.com/MakiseKurisu777/MeloX-Overtone/releases)
+> - 构建说明、变更摘要与完整免责声明：[CLARIA_PAD18.md](CLARIA_PAD18.md)
+> - 本衍生版为非官方项目，与 Apple、网易云音乐及其关联公司不存在隶属、合作或授权关系；仅供学习研究，下载后请于 24 小时内删除，IPA 安装前请自行签名。
+
 # MeloX 弦外
 
 [简体中文](README.md) | [English](README.en.md)
@@ -323,7 +330,7 @@ MeloX 使用固定 32 秒窗口、FP16 计算精度的 Core ML ML Program；模�
 ## 运行环境
 
 - Xcode 27.1 或更高版本
-- iOS / iPadOS 26.0 或更高版本
+- iOS / iPadOS 18.0 或更高版本（26 保留液态玻璃）
 - macOS 15.0 或更高版本
 - watchOS 10.0 或更高版本（手表端仍在开发中）
 - Swift 5

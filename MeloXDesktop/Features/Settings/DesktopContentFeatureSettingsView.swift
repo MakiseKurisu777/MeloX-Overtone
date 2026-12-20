@@ -5,7 +5,7 @@ struct DesktopContentFeatureSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
+            Section("ui.settings.content_features.section") {
                 ForEach(ContentFeature.allCases) { feature in
                     Toggle(isOn: binding(for: feature)) {
                         Label {
@@ -20,15 +20,16 @@ struct DesktopContentFeatureSettingsView: View {
                         }
                     }
                 }
-            } header: {
-                Text("ui.settings.content_features.section")
-            } footer: {
+            }
+
+            Section {
                 Text("ui.settings.content_features.footer")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.columns)
+        .padding()
     }
 
     private func binding(

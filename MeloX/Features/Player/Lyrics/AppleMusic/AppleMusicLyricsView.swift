@@ -76,6 +76,7 @@ struct AppleMusicLyricsView: View {
     let errorMessage: String?
     let highlightedLyricID: LyricLine.ID?
     let isActive: Bool
+    let followsPlaybackWhileInactive: Bool
     let isInterfaceHidden: Bool
     let bottomOverlayHeight: CGFloat
     let focusAnchorOffset: CGFloat?
@@ -124,6 +125,7 @@ struct AppleMusicLyricsView: View {
         errorMessage: String?,
         highlightedLyricID: LyricLine.ID?,
         isActive: Bool = true,
+        followsPlaybackWhileInactive: Bool = false,
         isInterfaceHidden: Bool = false,
         bottomOverlayHeight: CGFloat = 0,
         focusAnchorOffset: CGFloat? = nil,
@@ -135,6 +137,7 @@ struct AppleMusicLyricsView: View {
         self.errorMessage = errorMessage
         self.highlightedLyricID = highlightedLyricID
         self.isActive = isActive
+        self.followsPlaybackWhileInactive = followsPlaybackWhileInactive
         self.isInterfaceHidden = isInterfaceHidden
         self.bottomOverlayHeight = bottomOverlayHeight
         self.focusAnchorOffset = focusAnchorOffset
@@ -166,6 +169,9 @@ struct AppleMusicLyricsView: View {
     }
 
     var body: some View {
+        #if CLARIA_PAD18
+        let _ = PadMonitor.count("lyricsBody")
+        #endif
         lyricsContent
             .background {
                 AppleMusicLyricsFocusCoordinator(
@@ -408,9 +414,14 @@ struct AppleMusicLyricsView: View {
                     proxy.size.height * (1 - focusPosition),
                     40
                 )
+                #if CLARIA_PAD18
+                // A short song must be able to place even its first line at the tablet anchor.
+                let topContentPadding = max(focusAnchorY, 40)
+                #else
                 let topContentPadding = appleMusicMotionProfile.map {
                     CGFloat($0.firstLineStartOffset)
                 } ?? max(proxy.size.height * focusPosition, 40)
+                #endif
                 let lyricRowContext = LyricRowVisualContext(
                     activePlaybackLyricIDs: activePlaybackLyricIDs,
                     visualScaleFocusLyricID: visualScaleFocusLyricID,
@@ -452,44 +463,14 @@ struct AppleMusicLyricsView: View {
                         spacing: lineSpacing
                     ) {
                         ForEach(displayItems) { item in
-                            if case let .interlude(interlude) = item {
-                                AppleMusicLyricInterludeView(
-                                    interlude: interlude,
-                                    isVisible:
-                                        visibleInterludeID == interlude.id
-                                        && retainedInterlude?.interlude.id
-                                            != interlude.id,
-                                    isAnimationActive: isActive,
-                                    advanceTime:
-                                        effectiveLyricsAdvanceTime,
-                                    onInterfaceInteraction:
-                                        onInterfaceInteraction
-                                )
-                                .id(interlude.id)
-                                .onGeometryChange(for: CGRect.self) {
-                                    geometry in
-                                    geometry.frame(
-                                        in: .scrollView(axis: .vertical)
-                                    )
-                                } action: { frame in
-                                    recordInterludeGeometry(
-                                        frame,
-                                        for: interlude.id
-                                    )
-                                }
-                                .onDisappear {
-                                    lyricGeometryCache.removeInterlude(
-                                        interlude.id
-                                    )
-                                }
+                            #if CLARIA_PAD18
+                            Pad18LyricRow {
+                                displayRow(item, context: lyricRowContext)
                             }
-
-                            if case let .lyric(line) = item {
-                                lyricRow(
-                                    line,
-                                    context: lyricRowContext
-                                )
-                            }
+                            .id(item.id)
+                            #else
+                            displayRow(item, context: lyricRowContext)
+                            #endif
                         }
                     }
                     .scrollTargetLayout()
@@ -528,6 +509,51 @@ struct AppleMusicLyricsView: View {
         }
     }
 
+    @ViewBuilder
+    private func displayRow(
+        _ item: AppleMusicLyricsDisplayItem,
+        context lyricRowContext: LyricRowVisualContext
+    ) -> some View {
+        if case let .interlude(interlude) = item {
+            AppleMusicLyricInterludeView(
+                interlude: interlude,
+                isVisible:
+                    visibleInterludeID == interlude.id
+                    && retainedInterlude?.interlude.id
+                        != interlude.id,
+                isAnimationActive: isActive,
+                advanceTime:
+                    effectiveLyricsAdvanceTime,
+                onInterfaceInteraction:
+                    onInterfaceInteraction
+            )
+            .id(interlude.id)
+            .onGeometryChange(for: CGRect.self) {
+                geometry in
+                geometry.frame(
+                    in: .scrollView(axis: .vertical)
+                )
+            } action: { frame in
+                recordInterludeGeometry(
+                    frame,
+                    for: interlude.id
+                )
+            }
+            .onDisappear {
+                lyricGeometryCache.removeInterlude(
+                    interlude.id
+                )
+            }
+        }
+
+        if case let .lyric(line) = item {
+            lyricRow(
+                line,
+                context: lyricRowContext
+            )
+        }
+    }
+
     private func lyricRow(
         _ line: LyricLine,
         context: LyricRowVisualContext
@@ -563,13 +589,7 @@ struct AppleMusicLyricsView: View {
             isFocused: isVisualScaleFocusLine
         )
 
-        return LyricRowPresentationTimeline(
-            lyricID: line.id,
-            focusedLyricID: visualHighlightedLyricID,
-            movementPhase: movementPhase,
-            focusTransition: lyricFocusColorTransition,
-            isActive: isActive
-        ) { movementOffset, focusProgress in
+        func rowContent(_ focusProgress: LyricFocusVisualProgress) -> some View {
             LyricPressInteraction(
                 isSelected:
                     seekFeedback?.lyricID == line.id
@@ -612,8 +632,6 @@ struct AppleMusicLyricsView: View {
                     showsRomanization:
                         settings.lyricsRomanizationEnabled
                         && showsRomanization,
-                    usesRomanizationReadingAlignment:
-                        settings.lyricsRomanizationReadingAlignment,
                     includesRomanization: true,
                     reservesAnnotationSpace:
                         context.reservesAnnotationSpace,
@@ -664,6 +682,29 @@ struct AppleMusicLyricsView: View {
                         )
             )
             .contentShape(.rect)
+        }
+
+        #if CLARIA_PAD18
+        // Moving neighbours change position and blur, but their text, gestures
+        // and annotation layout stay constant throughout the movement.
+        let emphasis: CGFloat = isPlaybackLine ? 1 : 0
+        let stationaryContent = lyricFocusColorTransition?.includes(line.id) == true
+            ? nil
+            : rowContent(LyricFocusVisualProgress(color: emphasis, blur: emphasis))
+        #endif
+        return LyricRowPresentationTimeline(
+            lyricID: line.id,
+            focusedLyricID: visualHighlightedLyricID,
+            movementPhase: movementPhase,
+            focusTransition: lyricFocusColorTransition,
+            isActive: isActive
+        ) { movementOffset, focusProgress in
+            #if CLARIA_PAD18
+            let row = stationaryContent ?? rowContent(focusProgress)
+            #else
+            let row = rowContent(focusProgress)
+            #endif
+            row
             .visualEffect { content, geometry in
                 let frame = geometry.frame(
                     in: .scrollView(axis: .vertical)
@@ -908,6 +949,13 @@ struct AppleMusicLyricsView: View {
             .onAppear {
                 synchronizeFocusWithPlayback()
             }
+            #if CLARIA_PAD18
+            .onChange(of: CGSize(width: viewportWidth, height: viewportHeight)) {
+                guard focusAnchorOffset != nil, isActive, !isBrowsingLyrics, !isManuallyScrolling else { return }
+                isPreparingInitialFocus = true
+                requestPlaybackFocus()
+            }
+            #endif
             .task(id: focusMovementTrigger) {
                 await performFocusMovement(
                     viewportWidth: viewportWidth,
@@ -1014,6 +1062,12 @@ struct AppleMusicLyricsView: View {
             oldSignature.interludeMode != newSignature.interludeMode
             || oldSignature.minimumInferredGapDuration
                 != newSignature.minimumInferredGapDuration
+        #if CLARIA_PAD18
+        if !interludeLayoutChanged, focusAnchorOffset != nil, isActive, !isBrowsingLyrics, !isManuallyScrolling {
+            isPreparingInitialFocus = true
+            requestPlaybackFocus()
+        }
+        #endif
         guard interludeLayoutChanged else { return }
 
         lyricGeometryCache.removeAll()
@@ -1032,12 +1086,25 @@ struct AppleMusicLyricsView: View {
     private func handleHighlightedLyricChange(
         _ highlightedLyricID: LyricLine.ID?
     ) {
-        guard highlightedLyricID == nil else { return }
-        startFocusColorTransition(to: nil)
-        visualCascadeFocusLyricID = nil
-        lyricMovementOffsetByID.removeAll()
-        lyricMovementTransition = nil
-        retainedCascadeLyrics.removeAll()
+        guard let highlightedLyricID else {
+            startFocusColorTransition(to: nil)
+            visualCascadeFocusLyricID = nil
+            lyricMovementOffsetByID.removeAll()
+            lyricMovementTransition = nil
+            retainedCascadeLyrics.removeAll()
+            return
+        }
+        guard !isActive, followsPlaybackWhileInactive,
+              !isBrowsingLyrics, !isManuallyScrolling,
+              scrollPositionID != highlightedLyricID else { return }
+        // While the lyrics page is mounted offscreen on the artwork page,
+        // keep its scroll position on the playback line so the rows and
+        // geometry needed at activation are already laid out.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            scrollPositionID = highlightedLyricID
+        }
     }
 
     private func handleAutoFollowSettingChange(_ isEnabled: Bool) {
@@ -1074,6 +1141,55 @@ struct AppleMusicLyricsView: View {
     ) async {
         guard isActive else { return }
         let preparesInitialFocus = isPreparingInitialFocus
+        #if CLARIA_PAD18
+        if preparesInitialFocus {
+            guard !lyrics.isEmpty, viewportHeight > 0, viewportWidth > 0 else { return }
+            guard !isBrowsingLyrics, !isManuallyScrolling else {
+                isPreparingInitialFocus = false
+                return
+            }
+            let generation = playbackFocusRequestGeneration
+            synchronizeFocusWithPlayback()
+            guard focusedInterlude == nil,
+                  let id = requestedFocusLyricID ?? highlightedLyricID ?? lyrics.first?.id else {
+                isPreparingInitialFocus = false
+                return
+            }
+            // Account for estimated heights being replaced after translated rows wrap.
+            await Task.yield()
+            let anchor = lyricsFocusPosition(for: viewportHeight)
+            var aligned = await waitForPreparedFocus(
+                id: id, viewportAnchorY: viewportHeight * anchor,
+                focusPosition: anchor, frameChecks: 4
+            )
+            if !aligned, !Task.isCancelled, !isManuallyScrolling, !isBrowsingLyrics {
+                aligned = await ensureFocusAlignment(to: id, viewportHeight: viewportHeight,
+                    animated: false, maximumAttempts: 1, frameChecks: 5)
+            }
+            guard !Task.isCancelled, generation == playbackFocusRequestGeneration,
+                  !isManuallyScrolling, !isBrowsingLyrics else { return }
+            let finalAnchor = lyricsFocusPosition(for: viewportHeight)
+            let error = lyricGeometryCache.frames[id].map {
+                abs($0.minY - (viewportHeight - $0.height) * finalAnchor)
+            } ?? .infinity
+            isPreparingInitialFocus = false
+            #if DEBUG && targetEnvironment(simulator)
+            if MeloXDesignPreview.isEnabled { print("PAD65 focus aligned=\(aligned) error=\(error) viewport=\(viewportHeight) generation=\(generation) y=\(lyricGeometryCache.frames[id]?.minY ?? -1) row=\(lyricGeometryCache.frames[id]?.height ?? -1) anchor=\(finalAnchor) targetMatch=\(requestedFocusLyricID == id && visualHighlightedLyricID == id)") }
+            #endif
+            guard aligned, error <= 2, requestedFocusLyricID == id,
+                  visualHighlightedLyricID == id else { return }
+            onInitialFocusPrepared?()
+            return
+        } else {
+            await cascadeMoveFocus(
+                to: requestedFocusLyricID,
+                viewportWidth: viewportWidth,
+                viewportHeight: viewportHeight,
+                visibleViewportHeight: visibleViewportHeight,
+                customPreloadLineCount: Self.customBottomPreloadLineCount
+            )
+        }
+        #else
         await cascadeMoveFocus(
             to: requestedFocusLyricID,
             viewportWidth: viewportWidth,
@@ -1081,6 +1197,7 @@ struct AppleMusicLyricsView: View {
             visibleViewportHeight: visibleViewportHeight,
             customPreloadLineCount: Self.customBottomPreloadLineCount
         )
+        #endif
         guard !Task.isCancelled else { return }
         isPreparingInitialFocus = false
         if preparesInitialFocus {
@@ -1251,9 +1368,6 @@ struct AppleMusicLyricsView: View {
                             showsRomanization:
                                 settings.lyricsRomanizationEnabled
                                 && showsRomanization,
-                            usesRomanizationReadingAlignment:
-                                settings
-                                    .lyricsRomanizationReadingAlignment,
                             includesRomanization: true,
                             reservesAnnotationSpace:
                                 (
@@ -1452,9 +1566,14 @@ struct AppleMusicLyricsView: View {
     private func lyricsFocusPosition(for viewportHeight: CGFloat) -> CGFloat {
         guard viewportHeight > 0 else { return preferredLyricsFocusPosition }
         if let focusAnchorOffset {
-            let focusedID = requestedFocusLyricID
+            let focusedLyricID = requestedFocusLyricID
                 ?? visualCascadeFocusLyricID
                 ?? highlightedLyricID
+            #if CLARIA_PAD18
+            let focusedID = focusedInterlude?.id ?? focusedLyricID
+            #else
+            let focusedID = focusedLyricID
+            #endif
             let focusedHeight = focusedID.flatMap {
                 lyricGeometryCache.frames[$0]?.height
                     ?? lyricGeometryCache.layoutHeights[$0]
@@ -1462,12 +1581,20 @@ struct AppleMusicLyricsView: View {
                 ofSize: CGFloat(resolvedLyricsFontSize),
                 weight: resolvedLyricsFontWeight.uiKitWeight
             ).lineHeight
+            #if CLARIA_PAD18
+            let mask = lyricsMaskLocations(for: viewportHeight)
+            return Pad18PlayerLayout.lyricsFocusPosition(
+                anchor: focusAnchorOffset, rowHeight: focusedHeight, viewportHeight: viewportHeight,
+                opaqueTop: mask.topOpaque * viewportHeight, opaqueBottom: mask.bottomOpaque * viewportHeight
+            )
+            #else
             // Align the focused row's center with the artwork, as on desktop.
             return min(max(
                 (focusAnchorOffset - focusedHeight * 0.5)
                     / max(viewportHeight - focusedHeight, 1),
                 0
             ), 1)
+            #endif
         }
         let referenceHeight = referenceLyricsViewportHeight(
             for: viewportHeight
@@ -1661,6 +1788,9 @@ struct AppleMusicLyricsView: View {
         _ measurement: LyricGeometryMeasurement,
         for id: LyricLine.ID
     ) {
+        #if CLARIA_PAD18
+        PadMonitor.count("lyricGeometry")
+        #endif
         let frame = measurement.frame
         let layoutHeight = measurement.layoutHeight
         guard Self.isValidLyricFrame(frame),
@@ -1692,6 +1822,9 @@ struct AppleMusicLyricsView: View {
         lyricGeometryCache.frames[id] = frame
         lyricGeometryCache.layoutHeights[id] = layoutHeight
         if layoutHeightChanged {
+            #if CLARIA_PAD18
+            PadMonitor.count("lyricHeight")
+            #endif
             lyricLayoutRevision &+= 1
         }
         guard id == visualCascadeFocusLyricID,
@@ -1994,9 +2127,10 @@ struct AppleMusicLyricsView: View {
     private func waitForPreparedFocus(
         id: LyricLine.ID,
         viewportAnchorY: CGFloat,
-        focusPosition: CGFloat
+        focusPosition: CGFloat,
+        frameChecks: Int = 30
     ) async -> Bool {
-        for attempt in 0..<30 {
+        for attempt in 0..<frameChecks {
             if let frame = lyricGeometryCache.frames[id] {
                 let preparedAnchorY = frame.minY
                     + frame.height * focusPosition
@@ -2004,7 +2138,7 @@ struct AppleMusicLyricsView: View {
                     return true
                 }
             }
-            guard !Task.isCancelled, attempt < 29 else { return false }
+            guard !Task.isCancelled, attempt + 1 < frameChecks else { return false }
             do {
                 try await Task.sleep(for: .milliseconds(16))
             } catch {
@@ -3616,24 +3750,30 @@ struct AppleMusicLyricsView: View {
         return lyricPhysicalSpringAnimation(spring)
     }
 
+    @discardableResult
     private func ensureFocusAlignment(
         to id: LyricLine.ID,
         viewportHeight: CGFloat,
-        animated: Bool
-    ) async {
+        animated: Bool,
+        maximumAttempts: Int = 3,
+        frameChecks: Int = 30
+    ) async -> Bool {
         let focusPosition = lyricsFocusPosition(for: viewportHeight)
         let viewportAnchorY = viewportHeight * focusPosition
 
         if let frame = lyricGeometryCache.frames[id] {
             let currentAnchorY = frame.minY + frame.height * focusPosition
             if abs(currentAnchorY - viewportAnchorY) <= 2 {
-                return
+                return true
             }
         }
 
-        for attempt in 0..<3 {
-            guard !Task.isCancelled else { return }
+        for attempt in 0..<maximumAttempts {
+            guard !Task.isCancelled else { return false }
 
+            #if CLARIA_PAD18
+            guard !isManuallyScrolling, !isBrowsingLyrics else { return false }
+            #endif
             if scrollPositionID == id || attempt > 0 {
                 var resetTransaction = Transaction(animation: nil)
                 resetTransaction.disablesAnimations = true
@@ -3641,21 +3781,32 @@ struct AppleMusicLyricsView: View {
                     scrollPositionID = nil
                 }
                 await Task.yield()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return false }
             }
 
             moveFocus(to: id, animated: animated && attempt == 0)
             let isAligned = await waitForPreparedFocus(
                 id: id,
                 viewportAnchorY: viewportAnchorY,
-                focusPosition: focusPosition
+                focusPosition: focusPosition,
+                frameChecks: frameChecks
             )
             if isAligned {
-                return
+                return true
             }
         }
+        return false
     }
 }
+
+#if CLARIA_PAD18
+// Give the lazy stack one child per item. Defer building the text and its
+// animation state until the stack requests this row.
+private struct Pad18LyricRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+#endif
 
 private enum AppleMusicLyricsDisplayItem: Identifiable {
     case interlude(LyricInterlude)

@@ -10,6 +10,7 @@ struct SkylineLyricsView: View {
     let errorMessage: String?
     let highlightedLyricID: LyricLine.ID?
     let onExit: () -> Void
+    var usesProvidedBackdrop = false
 
     @State private var controlsAreVisible = true
     @State private var controlsGeneration = 0
@@ -17,18 +18,9 @@ struct SkylineLyricsView: View {
 
     var body: some View {
         Group {
-            if #available(iOS 27.1, *) {
-                ArrangementView {
-                    focusedLyrics
-                } secondary: {
-                    ambientLyrics
-                }
-                .arrangementViewStyle(.overlay)
-            } else {
-                ZStack {
-                    ambientLyrics
-                    focusedLyrics
-                }
+            ZStack {
+                ambientLyrics
+                focusedLyrics
             }
         }
         .background {
@@ -119,7 +111,9 @@ struct SkylineLyricsView: View {
 
     private var skylineBackground: some View {
         ZStack {
-            Color.black.opacity(0.88)
+            if !usesProvidedBackdrop {
+                Color.black.opacity(0.88)
+            }
 
             RadialGradient(
                 colors: [

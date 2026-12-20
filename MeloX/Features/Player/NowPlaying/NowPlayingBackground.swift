@@ -4,6 +4,8 @@ struct NowPlayingBackground: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion)
     private var accessibilityReduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var foregroundGeneration = 0
 
     let artworkURL: URL?
     let beatTimeline: PlaybackBeatTimeline?
@@ -63,6 +65,9 @@ struct NowPlayingBackground: View {
         )
         .task(id: paletteTaskID) {
             await loadFlowingLightPalette()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { foregroundGeneration &+= 1 }
         }
     }
 
@@ -137,6 +142,7 @@ struct NowPlayingBackground: View {
                     )
             }
         }
+        .id("\(artworkURL?.absoluteString ?? "")|\(foregroundGeneration)")
     }
 
     private var backgroundVeilOpacity: Double {

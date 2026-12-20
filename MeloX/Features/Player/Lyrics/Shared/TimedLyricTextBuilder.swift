@@ -362,11 +362,8 @@ enum TimedLyricTextBuilder {
             ofSize: fontSize,
             weight: fontWeight.uiKitWeight
         )
-        let layoutFont = CTFontCreateWithName(
-            uiFont.fontName as CFString,
-            fontSize,
-            nil
-        )
+        // UIKit system font names are private aliases. Preserve the actual font and weight.
+        let layoutFont = uiFont as CTFont
         var attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String):
                 layoutFont,

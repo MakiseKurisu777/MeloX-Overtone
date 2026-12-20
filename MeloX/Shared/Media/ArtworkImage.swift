@@ -14,6 +14,9 @@ struct ArtworkImage: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     var body: some View {
+        #if CLARIA_PAD18
+        let _ = PadMonitor.count("art")
+        #endif
         Group {
             if url == nil {
                 placeholder

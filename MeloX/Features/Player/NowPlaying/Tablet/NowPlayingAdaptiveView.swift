@@ -1,3 +1,4 @@
+#if compiler(>=6.4)
 import SwiftUI
 
 @available(iOS 27.1, *)
@@ -62,7 +63,7 @@ struct NowPlayingAdaptiveView: View {
                 focusAnchorOffset: layout.lyricsFocusAnchorOffset,
                 onLyricsContentPrepared: onLyricsContentPrepared
             )
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            .padding(.horizontal, 24)
         }
         .allowsHitTesting(page != .artwork)
         .accessibilityHidden(page == .artwork)
@@ -111,6 +112,13 @@ struct NowPlayingAdaptiveView: View {
                     .modifier(NowPlayingLyricsButtonAvailability(song: song))
             }
             .visibilityPriority(.high)
+
+            if song.id > 0 {
+                ToolbarItem(placement: .bottomBar) {
+                    pageButton(.comments, title: "ui.comments.title", systemImage: "text.bubble")
+                }
+                .visibilityPriority(.high)
+            }
         }
 
         ToolbarItem(placement: .bottomBar) {
@@ -145,3 +153,5 @@ struct NowPlayingAdaptiveView: View {
         .accessibilityAddTraits(page == destination ? .isSelected : [])
     }
 }
+
+#endif

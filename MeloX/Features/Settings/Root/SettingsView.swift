@@ -3,92 +3,72 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
-    @Environment(LibraryStore.self) private var library
     @Environment(PlayerStore.self) private var player
-    @Environment(AppReleaseNotesStore.self) private var releaseNotes
 
+    @AppStorage("claria.widgetSharing") private var widgetSharing = true
     @State private var searchText = ""
-    @FocusState private var isSearchFocused: Bool
-    @State private var selectedResult: SettingsSearchResult?
-    @State private var loginMethod: NeteaseLoginView.Method?
     @State private var showsResetConfirmation = false
     @State private var isResettingSettings = false
 
-    var body: some View {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = query.isEmpty ? [] : SettingsSearchIndex.results(
-            matching: query, settings: settings, releaseNotes: releaseNotes.currentReleaseNotes
-        )
-        let loginChoices = query.isEmpty || library.isLoggedIn ? [] : NeteaseLoginView.Method.allCases.filter { $0.matches(query) }
-        let showsAccount = SettingsCatalog.matches(query, values: [
-            L10n.string("ui.settings.account.netease_account"),
-            L10n.string(library.isLoggedIn ? "ui.settings.account.logout" : "ui.settings.account.login"),
-        ])
-        let showsReset = query.isEmpty || SettingsCatalog.matchesReset(query)
+    private var visibleSections: [SettingsCatalogSection] {
+        SettingsCatalog.filteredSections(matching: searchText)
+    }
 
-        List {
-            if query.isEmpty {
-                SettingsAccountSection { loginMethod = .sms }
-                ForEach(SettingsCatalog.sections) { section in
-                    SettingsHomeSection(section: section)
-                }
-            } else {
-                if !results.isEmpty || !loginChoices.isEmpty {
-                    Section {
-                        ForEach(results) { result in
-                            Button {
-                                isSearchFocused = false
-                                selectedResult = result
-                            } label: {
-                                HStack {
-                                    resultLabel(result.title, path: result.path)
-                                    Image(systemName: "chevron.forward")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        ForEach(loginChoices) { method in
-                            Button {
-                                isSearchFocused = false
-                                loginMethod = method
-                            } label: {
-                                resultLabel(method.searchTitle, path: [
-                                    L10n.string("ui.settings.account.netease_account"),
-                                    L10n.string("ui.settings.account.login"),
-                                ])
-                            }
-                            .buttonStyle(.plain)
-                        }
+    private var showsAccount: Bool {
+        SettingsCatalog.matchesAccount(searchText)
+    }
+
+    private var showsReset: Bool {
+        SettingsCatalog.matchesReset(searchText)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 32) {
+                #if CLARIA_PAD18
+                if searchText.isEmpty || "性能诊断 日志 监测 帧率 导出 ZIP".localizedCaseInsensitiveContains(searchText) {
+                    NavigationLink { PadDiagnosticsView() } label: {
+                        HStack {
+                            Label("性能诊断与日志",systemImage:"waveform.path.ecg")
+                            Spacer()
+                            Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                        }.padding().background(Color(uiColor:.secondarySystemGroupedBackground),in:.rect(cornerRadius:14))
                     }
                 }
-                if showsAccount {
-                    SettingsAccountSection { loginMethod = .sms }
+                #endif
+                settingsContent
+                if searchText.isEmpty || "小组件 锁屏 桌面".contains(searchText) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("桌面与锁屏小组件", systemImage: "rectangle.grid.2x2.fill", isOn: $widgetSharing)
+                        Text(MusicWidgetGroup.selected == nil
+                             ? "未取得共享容器，请检查应用与扩展的签名。"
+                             : "共享当前歌曲、缩略图、歌词片段、待播列表和下载摘要。同一共享组的其他应用也可能读到这些内容。关闭后清除快照。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }.padding().background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: PadStyle.widgetCard))
                 }
+            }
+            #if CLARIA_PAD18
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            #endif
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 88)
+        }
+        .background(
+            Color(uiColor: .systemGroupedBackground)
+                .ignoresSafeArea()
+        )
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("ui.app.name")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "ui.settings.search.prompt")
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                SettingsHomeToolbarTitle()
             }
 
-            if showsReset {
-                SettingsResetSection(isResetting: isResettingSettings) {
-                    showsResetConfirmation = true
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .overlay {
-            if !query.isEmpty && results.isEmpty && loginChoices.isEmpty && !showsAccount && !showsReset {
-                ContentUnavailableView.search(text: searchText)
-            }
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("ui.settings.title")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $searchText, placement: .toolbar, prompt: "ui.settings.search.prompt")
-        .searchFocused($isSearchFocused)
-        .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     dismiss()
@@ -101,19 +81,8 @@ struct SettingsView: View {
             }
         }
         .navigationDestination(for: SettingsRoute.self) { route in
-            route.destination
+            destination(for: route)
                 .toolbar(.visible, for: .navigationBar)
-        }
-        .navigationDestination(item: $selectedResult) { result in
-            SettingsSearchDestination(result: result)
-                .toolbar(.visible, for: .navigationBar)
-        }
-        .onDisappear { isSearchFocused = false }
-        .sheet(item: $loginMethod) { method in
-            NavigationStack { NeteaseLoginView(initialMethod: method) }
-        }
-        .task(id: settings.cookie) {
-            await library.refresh()
         }
         .confirmationDialog(
             "ui.settings.reset.confirmation.title",
@@ -133,16 +102,79 @@ struct SettingsView: View {
         }
     }
 
-    private func resultLabel(_ title: String, path: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-            Text(path.joined(separator: " › "))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    @ViewBuilder
+    private var settingsContent: some View {
+        Group {
+            if showsAccount {
+                SettingsAccountSection()
+            }
+
+            ForEach(visibleSections) { section in
+                SettingsHomeSectionCard(section: section)
+            }
+
+            if showsReset {
+                SettingsHomeResetCard(
+                    isResetting: isResettingSettings
+                ) {
+                    showsResetConfirmation = true
+                }
+            }
+
+            if !showsAccount && visibleSections.isEmpty && !showsReset {
+                ContentUnavailableView(
+                    "ui.settings.search.empty.title",
+                    systemImage: "magnifyingglass",
+                    description: Text("ui.settings.search.empty.description")
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+            }
         }
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private func destination(
+        for route: SettingsRoute
+    ) -> some View {
+        switch route {
+        case .recognition:
+            SongRecognitionView()
+        case .privateMessages:
+            NeteasePrivateMessagesView()
+        case .playback:
+            PlaybackSettingsView()
+        case .bluetoothDeviceMappings:
+            BluetoothDeviceMappingsView()
+        case .playerAppearance:
+            PlayerAppearanceSettingsView()
+        case .lyrics:
+            LyricsSettingsView()
+        case .systemPlayback:
+            SystemPlaybackSettingsView()
+        case .general:
+            GeneralSettingsView()
+        case .contentFeatures:
+            ContentFeatureSettingsView()
+        case .content:
+            ContentSettingsView()
+        case .appearance:
+            ClariaAppearanceSettings()
+        case .libraryLayout:
+            LibraryLayoutSettingsView()
+        case .homeLayout:
+            HomeLayoutSettingsView()
+        case .storage:
+            StorageManagementView()
+        case .skylineLyrics:
+            SkylineLyricsSettingsView()
+        case .floatingLyrics:
+            FloatingLyricsSettingsView()
+        case .developer:
+            DeveloperSettingsView()
+        case .about:
+            AboutView()
+        }
     }
 
     private func resetPlayerSettings() {

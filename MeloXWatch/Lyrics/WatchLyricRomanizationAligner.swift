@@ -16,8 +16,7 @@ enum WatchLyricRomanizationAligner {
 
     static func units(
         for line: WatchLyricLine,
-        activeSyllables: [WatchLyricSyllable],
-        usesReadingAlignment: Bool = false
+        activeSyllables: [WatchLyricSyllable]
     ) -> [WatchLyricRubyUnit] {
         guard let romanization = normalized(line.romanization) else {
             return []
@@ -27,25 +26,14 @@ enum WatchLyricRomanizationAligner {
             originalText: line.text,
             romanization: romanization,
             originalSyllables: activeSyllables,
-            romanizationSyllables: line.romanizationSyllables,
-            usesReadingAlignment: usesReadingAlignment
+            romanizationSyllables: line.romanizationSyllables
         )
         if let cached = cache[key] {
             return cached
         }
 
         let drafts: [UnitDraft]
-        if usesReadingAlignment,
-           let reading = readingAlignedUnits(
-               originalText: line.text,
-               originalSyllables: activeSyllables,
-               annotations: readingTokens(
-                   syllables: line.romanizationSyllables,
-                   fallback: romanization
-               )
-           ) {
-            drafts = reading
-        } else if let timed = timedUnits(
+        if let timed = timedUnits(
             originals: activeSyllables,
             romanizations: line.romanizationSyllables
         ) {
@@ -53,8 +41,7 @@ enum WatchLyricRomanizationAligner {
         } else if let segmented = segmentedUnits(
             originalText: line.text,
             originalSyllables: activeSyllables,
-            romanization: romanization,
-            usesReadingAlignment: usesReadingAlignment
+            romanization: romanization
         ) {
             drafts = segmented
         } else {
@@ -232,22 +219,12 @@ enum WatchLyricRomanizationAligner {
     private static func segmentedUnits(
         originalText: String,
         originalSyllables: [WatchLyricSyllable],
-        romanization: String,
-        usesReadingAlignment: Bool
+        romanization: String
     ) -> [UnitDraft]? {
         let tokens = romanization
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
         guard !tokens.isEmpty else { return nil }
-
-        if usesReadingAlignment,
-           let readingUnits = readingAlignedUnits(
-               originalText: originalText,
-               originalSyllables: originalSyllables,
-               annotations: tokens
-           ) {
-            return readingUnits
-        }
 
         if let punctuationAwareUnits = punctuationAwareUnits(
             originalText: originalText,
@@ -322,62 +299,6 @@ enum WatchLyricRomanizationAligner {
             originalText: originalText,
             originalSyllables: originalSyllables,
             annotations: tokens
-        )
-    }
-
-
-    /// Romanization syllables as authored by the source. They are preferred
-    /// over splitting the joined line text, which may carry no spaces.
-    private static func readingTokens(
-        syllables: [WatchLyricSyllable],
-        fallback romanization: String
-    ) -> [String] {
-        let authored = syllables
-            .flatMap { $0.text.split(whereSeparator: \.isWhitespace) }
-            .map(String.init)
-        if !authored.isEmpty { return authored }
-        return romanization
-            .split(whereSeparator: \.isWhitespace)
-            .map(String.init)
-    }
-
-    /// Places the source's romanization syllables under Japanese words using
-    /// the system dictionary's reading. Falls back to the caller's other
-    /// strategies when the dictionary disagrees with the sung reading.
-    private static func readingAlignedUnits(
-        originalText: String,
-        originalSyllables: [WatchLyricSyllable],
-        annotations: [String]
-    ) -> [UnitDraft]? {
-        guard let groups = WatchJapaneseReadingRomanizationAligner.groups(
-            text: originalText,
-            tokens: annotations
-        ) else {
-            return nil
-        }
-        // Timed lyrics that can't be mapped onto the text would lose their
-        // highlighting here; leave them to the timed strategies instead.
-        if !originalSyllables.isEmpty,
-           characterSyllables(
-               for: originalText,
-               from: originalSyllables
-           ) == nil {
-            return nil
-        }
-
-        var ranges: [Range<Int>] = []
-        var groupedAnnotations: [String] = []
-        for group in groups {
-            ranges.append(group.range)
-            groupedAnnotations.append(
-                group.tokens.joined(separator: " ")
-            )
-        }
-        return units(
-            originalText: originalText,
-            originalSyllables: originalSyllables,
-            ranges: ranges,
-            annotations: groupedAnnotations
         )
     }
 
@@ -1120,20 +1041,19 @@ enum WatchLyricRomanizationAligner {
         }
     }
 
-    /// Spreads each timed syllable over its characters and lines them up
-    /// with `text`. Sources such as TTML trim the joined display text but
-    /// keep whitespace on the individual spans, so whitespace may differ
-    /// between the two; every other character must match.
     private static func characterSyllables(
         for text: String,
         from syllables: [WatchLyricSyllable]
     ) -> [WatchLyricSyllable]? {
-        guard !syllables.isEmpty else { return nil }
+        guard !syllables.isEmpty,
+              syllables.map(\.text).joined() == text else {
+            return nil
+        }
 
-        let timed = syllables.flatMap { syllable -> [WatchLyricSyllable] in
+        return syllables.flatMap {
+            syllable -> [WatchLyricSyllable] in
             let characters = Array(syllable.text)
             guard !characters.isEmpty else { return [] }
-
             let duration = max(
                 syllable.endTime - syllable.startTime,
                 0
@@ -1152,40 +1072,6 @@ enum WatchLyricRomanizationAligner {
                 )
             }
         }
-        guard !timed.isEmpty else { return nil }
-
-        var result: [WatchLyricSyllable] = []
-        result.reserveCapacity(text.count)
-        var index = timed.startIndex
-        for character in text {
-            let expected = String(character)
-            while index < timed.endIndex,
-                  timed[index].text != expected,
-                  timed[index].text.allSatisfy(\.isWhitespace) {
-                index += 1
-            }
-            if index < timed.endIndex, timed[index].text == expected {
-                result.append(timed[index])
-                index += 1
-            } else if character.isWhitespace {
-                // Whitespace the spans don't carry holds the time around it.
-                let time = result.last?.endTime
-                    ?? timed[min(index, timed.endIndex - 1)].startTime
-                result.append(WatchLyricSyllable(
-                    text: expected,
-                    startTime: time,
-                    endTime: time
-                ))
-            } else {
-                return nil
-            }
-        }
-        guard timed[index...].allSatisfy({
-            $0.text.allSatisfy(\.isWhitespace)
-        }) else {
-            return nil
-        }
-        return result
     }
 
     private static func makeUnit(
@@ -1296,6 +1182,5 @@ private extension WatchLyricRomanizationAligner {
         let romanization: String
         let originalSyllables: [WatchLyricSyllable]
         let romanizationSyllables: [WatchLyricSyllable]
-        let usesReadingAlignment: Bool
     }
 }

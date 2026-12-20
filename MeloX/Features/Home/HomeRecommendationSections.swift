@@ -13,8 +13,8 @@ struct HomeRecommendationSectionView: View {
             playlistSection(playlists)
         case .songs(let songs):
             songSection(songs)
-        case .podcastPrograms(let programs):
-            podcastSection(programs)
+        case .podcastPrograms:
+            EmptyView()
         }
     }
 
@@ -67,24 +67,6 @@ struct HomeRecommendationSectionView: View {
         }
     }
 
-    private func podcastSection(
-        _ programs: [PodcastProgram]
-    ) -> some View {
-        HomeMediaStrip(title: section.title) {
-            ForEach(programs) { program in
-                NavigationLink(
-                    value: MusicRoute.podcastProgram(program)
-                ) {
-                    HomePodcastProgramCard(program: program)
-                }
-                .buttonStyle(.plain)
-                .musicMatchedTransitionSource(
-                    for: MusicRoute.podcastProgram(program)
-                )
-            }
-        }
-    }
-
     private func playlistRoute(for playlist: Playlist) -> MusicRoute {
         section.slot == .charts
             ? .toplist(playlist)
@@ -94,6 +76,13 @@ struct HomeRecommendationSectionView: View {
 
 struct HomeMediaStrip<Content: View>: View {
     @Environment(\.musicShelfLayout) private var layout
+    private var cardGap: CGFloat {
+        #if CLARIA_PAD18
+        layout.spacing
+        #else
+        12
+        #endif
+    }
     let title: String
     var destination: MusicRoute?
     var playAll: (() -> Void)?
@@ -134,13 +123,11 @@ struct HomeMediaStrip<Content: View>: View {
             .padding(.horizontal, layout.homeInset)
 
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: cardGap) {
                     content()
                 }
-                .scrollTargetLayout()
             }
             .contentMargins(.horizontal, layout.homeInset, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
         }
     }
@@ -155,23 +142,6 @@ struct HomeSongCard: View {
             title: song.name,
             subtitle: song.artistText,
             artworkURL: song.album?.artworkURL,
-            artworkSize: layout.homeCoverSize
-        )
-        .frame(width: layout.homeCoverSize)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct HomePodcastProgramCard: View {
-    @Environment(\.musicShelfLayout) private var layout
-    let program: PodcastProgram
-
-    var body: some View {
-        MediaCardView(
-            title: program.name,
-            subtitle: program.radio.name,
-            artworkURL: program.artworkURL,
             artworkSize: layout.homeCoverSize
         )
         .frame(width: layout.homeCoverSize)

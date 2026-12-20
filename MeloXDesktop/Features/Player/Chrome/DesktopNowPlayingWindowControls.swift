@@ -33,12 +33,12 @@ struct DesktopNowPlayingWindowControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(L10n.string(title), systemImage: systemImage)
+            Label(title, systemImage: systemImage)
                 .labelStyle(.iconOnly)
                 .frame(width: 26, height: 26)
                 .contentShape(.rect)
         }
-        .accessibilityLabel(L10n.string(title))
-        .help(L10n.string(title))
+        .accessibilityLabel(title)
+        .help(title)
     }
 }

@@ -8,8 +8,6 @@ struct WatchLyricsPage: View {
     private var showsTranslation = true
     @AppStorage(WatchPreferenceKey.showsRomanization)
     private var showsRomanization = false
-    @AppStorage(WatchPreferenceKey.romanizationReadingAlignment)
-    private var romanizationReadingAlignment = true
     @AppStorage(WatchPreferenceKey.wordByWord)
     private var usesWordByWordHighlight = true
     @AppStorage(WatchPreferenceKey.lyricGlow)
@@ -108,8 +106,6 @@ struct WatchLyricsPage: View {
         var preferences = MeloXWatchLyricsPreferences.standard
         preferences.showsTranslation = showsTranslation
         preferences.showsRomanization = showsRomanization
-        preferences.usesRomanizationReadingAlignment =
-            romanizationReadingAlignment
         preferences.usesWordByWordHighlight = usesWordByWordHighlight
         preferences.usesGlow = usesGlow
         preferences.glowIntensity = glowIntensity

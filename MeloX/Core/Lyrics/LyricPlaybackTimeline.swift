@@ -315,3 +315,33 @@ enum LyricPlaybackTimeline {
         return availableDuration
     }
 }
+
+/// A single playback consumer can reuse the exact timeline result between
+/// boundaries. Array equality also handles edits with unchanged lyric IDs.
+@MainActor
+final class LyricPlaybackCursor {
+    private var lines: [LyricLine] = []
+    private var syllableSynced = false
+    private var sampledAt: TimeInterval = 0
+    private var sample: LyricPlaybackPosition?
+
+    func hasSyllables(in lyrics: [LyricLine]) -> Bool {
+        if lines != lyrics {
+            lines = lyrics
+            syllableSynced = lyrics.contains(where: \.isSyllableSynced)
+            sample = nil
+        }
+        return syllableSynced
+    }
+
+    func position(at time: TimeInterval, in lyrics: [LyricLine]) -> LyricPlaybackPosition {
+        _ = hasSyllables(in: lyrics)
+        if let sample, time >= sampledAt, time < (sample.nextTransitionTime ?? .infinity) {
+            return sample
+        }
+        let result = LyricPlaybackTimeline.position(at: time, in: lyrics)
+        sampledAt = time
+        sample = result
+        return result
+    }
+}

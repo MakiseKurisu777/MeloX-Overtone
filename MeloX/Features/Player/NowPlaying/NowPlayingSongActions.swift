@@ -9,12 +9,21 @@ struct NowPlayingSongActions: View {
 
     let song: Song
     var portrait = false
+    var compact = false
+    /// iPadOS 18.7.2 Apple Music geometry: two 28pt discs (favorite + more)
+    /// with a 15.5pt visible gap; heart mode lives in the ellipsis menu.
+    var officialCompact = false
     @Environment(LyricsStore.self) private var lyricsStore
     @Environment(FloatingLyricsController.self) private var floatingLyrics
 
     @State private var presentedSheet: NowPlayingSongSheet?
+    @State private var heartBusy = false
+    @State private var heartFailure: String?
     var body: some View {
-        HStack(spacing: portrait ? 4 : 10) {
+        HStack(spacing: controlSpacing) {
+            if !song.isPodcastProgram && !officialCompact {
+                HeartModeNowPlayingBadge(compact: compact)
+            }
             if song.id > 0, !song.isPodcastProgram {
                 favoriteButton
             }
@@ -28,8 +37,8 @@ struct NowPlayingSongActions: View {
                     .presentationDragIndicator(.visible)
             case .comments(let selectedSong):
                 SongCommentsSheet(song: selectedSong)
-            case .songDetail(let selectedSong, let section):
-                SongWikiSheet(song: selectedSong, initialSection: section)
+            case .songWiki(let selectedSong):
+                SongWikiSheet(song: selectedSong)
             case .listenTogether:
                 ListenTogetherView()
                     .presentationDetents([.medium, .large])
@@ -44,6 +53,14 @@ struct NowPlayingSongActions: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .alert("心动模式", isPresented: Binding(
+            get: { heartFailure != nil },
+            set: { if !$0 { heartFailure = nil } }
+        )) {
+            Button("好") { heartFailure = nil }
+        } message: {
+            Text(heartFailure ?? "")
+        }
     }
     private var favoriteButton: some View {
         Button {
@@ -54,9 +71,18 @@ struct NowPlayingSongActions: View {
                     ? "star.fill"
                     : "star"
             )
-            .font(.title3.weight(.medium))
-            .frame(width: portrait ? 44 : 40, height: portrait ? 44 : 40)
-            .background(.white.opacity(portrait ? 0 : 0.13), in: .circle)
+            .font(favoriteFont)
+            .foregroundStyle(compact ? Color.white : Color.primary)
+            .frame(width: controlFrame, height: controlFrame)
+            .background {
+                Circle()
+                    .fill(
+                        .white.opacity(
+                            officialCompact ? 0.15 : (compact ? 0.13 : (portrait ? 0 : 0.13))
+                        )
+                    )
+                    .frame(width: discDiameter, height: discDiameter)
+            }
             .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -65,6 +91,20 @@ struct NowPlayingSongActions: View {
                 ? L10n.string("ui.common.unfavorite")
                 : L10n.string("ui.common.favorite")
         )
+    }
+    private var favoriteFont: Font {
+        officialCompact
+            ? .system(size: 15, weight: .semibold)
+            : (compact ? .system(size: 14, weight: .semibold) : .title3.weight(.medium))
+    }
+    private var controlSpacing: CGFloat {
+        officialCompact ? 0 : (compact ? 6 : (portrait ? 4 : 10))
+    }
+    private var controlFrame: CGFloat {
+        compact ? 44 : (portrait ? 44 : 40)
+    }
+    private var discDiameter: CGFloat {
+        officialCompact ? 28 : (compact ? 30 : (portrait ? 44 : 40))
     }
     private var songMenu: some View {
         Menu {
@@ -96,7 +136,7 @@ struct NowPlayingSongActions: View {
             }
 
             Divider()
-            if let podcast = song.podcastMetadata {
+            if song.isPodcastProgram {
                 Button {
                     player.addToPlaybackQueue(song)
                 } label: {
@@ -104,18 +144,6 @@ struct NowPlayingSongActions: View {
                         "ui.player.add_to_queue",
                         systemImage: "text.badge.plus"
                     )
-                }
-                if settings.isContentFeatureEnabled(.podcasts) {
-                    Button {
-                        openMusicRoute(
-                            .podcast(podcast.podcastSummary)
-                        )
-                    } label: {
-                        Label(
-                            L10n.format("ui.podcasts.go_to", podcast.radioName),
-                            systemImage: "mic"
-                        )
-                    }
                 }
             } else if song.id > 0 {
                 ControlGroup {
@@ -153,8 +181,13 @@ struct NowPlayingSongActions: View {
                         systemImage: "bubble.left.and.bubble.right"
                     )
                 }
-                SongDetailMenuActions { section in
-                    presentedSheet = .songDetail(song, section)
+                Button {
+                    presentedSheet = .songWiki(song)
+                } label: {
+                    Label(
+                        "ui.song.credits.title",
+                        systemImage: "info.circle"
+                    )
                 }
                 Button {
                     presentedSheet = .listenTogether
@@ -165,6 +198,18 @@ struct NowPlayingSongActions: View {
                             : L10n.string("ui.listen_together.start"),
                         systemImage: "person.2.wave.2"
                     )
+                }
+
+                if officialCompact && !song.isPodcastProgram {
+                    Button {
+                        toggleHeartMode()
+                    } label: {
+                        Label(
+                            player.isHeartModeActive ? "关闭心动模式" : "心动模式",
+                            systemImage: player.isHeartModeActive ? "heart.fill" : "heart"
+                        )
+                    }
+                    .disabled(heartBusy || player.isListenTogetherSessionActive)
                 }
 
                 Divider()
@@ -224,15 +269,51 @@ struct NowPlayingSongActions: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.title3.weight(.semibold))
+                .font(
+                    officialCompact
+                        ? .system(size: 16, weight: .bold)
+                        : (compact ? .system(size: 16, weight: .bold) : .title3.weight(.semibold))
+                )
                 .foregroundStyle(.white)
-                .frame(width: portrait ? 44 : 40, height: portrait ? 44 : 40)
-                .background(.white.opacity(portrait ? 0 : 0.15), in: .circle)
+                .frame(width: controlFrame, height: controlFrame)
+                .background {
+                    Circle()
+                        .fill(
+                            .white.opacity(
+                                officialCompact ? 0.15 : (compact ? 0.13 : (portrait ? 0 : 0.15))
+                            )
+                        )
+                        .frame(width: discDiameter, height: discDiameter)
+                }
                 .contentShape(.circle)
         }
         .tint(.white)
         .menuOrder(.fixed)
         .accessibilityLabel("ui.common.more")
+    }
+
+    private func toggleHeartMode() {
+        guard !heartBusy else { return }
+        heartBusy = true
+        Task { @MainActor in
+            defer { heartBusy = false }
+            if player.isHeartModeActive {
+                await player.disableHeartMode()
+            } else if !library.isLoggedIn {
+                heartFailure = "登录网易云音乐后即可开启心动模式。"
+            } else if let playlist = library.likedPlaylistID,
+                      let seed = library.randomHeartModeSeedSongID() {
+                do {
+                    try await player.playHeartMode(playlistID: playlist, seedSongID: seed)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    heartFailure = error.localizedDescription
+                }
+            } else {
+                heartFailure = "暂时没有可用的红心歌曲，请先收藏歌曲或等待音乐库同步。"
+            }
+        }
     }
 
     private var lyricsSourceMenu: some View {
@@ -260,7 +341,7 @@ struct NowPlayingSongActions: View {
 private enum NowPlayingSongSheet: Identifiable {
     case addToPlaylist(Song)
     case comments(Song)
-    case songDetail(Song, SongDetailSection)
+    case songWiki(Song)
     case listenTogether
     case sleepTimer
     case beatNetDebug
@@ -270,8 +351,8 @@ private enum NowPlayingSongSheet: Identifiable {
             "add-to-playlist-\(song.id)"
         case .comments(let song):
             "comments-\(song.id)"
-        case .songDetail(let song, let section):
-            "song-detail-\(song.id)-\(section.rawValue)"
+        case .songWiki(let song):
+            "song-wiki-\(song.id)"
         case .listenTogether:
             "listen-together"
         case .sleepTimer:

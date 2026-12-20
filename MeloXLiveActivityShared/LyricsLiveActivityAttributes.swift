@@ -34,6 +34,8 @@ nonisolated struct LyricsLiveActivityPresentation: Codable, Hashable, Sendable {
 }
 
 nonisolated struct LyricsLiveActivityAttributes: ActivityAttributes, Sendable {
+    static let playbackURL = URL(string: "claria-player://now-playing")!
+
     static let currentSchemaVersion = 2
 
     nonisolated struct ContentState: Codable, Hashable, Sendable {
@@ -49,6 +51,9 @@ nonisolated struct LyricsLiveActivityAttributes: ActivityAttributes, Sendable {
         let playbackPosition: TimeInterval
         let duration: TimeInterval
         let updatedAt: Date
+        // Older activities only carry the formatted Dynamic Island strings.
+        var songTitle: String? = nil
+        var currentLyric: String? = nil
 
         var progress: Double {
             guard duration > 0 else { return 0 }

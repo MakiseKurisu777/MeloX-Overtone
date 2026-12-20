@@ -28,10 +28,6 @@ struct LyricsSongMetadata {
 struct ResolvedLyrics {
     let lines: [LyricLine]
     let source: LyricSource
-    var plainText: String? = nil
-    var isPureMusic = false
-    enum Quality { case synchronized, fallback }
-    var quality = Quality.synchronized
 }
 enum L10n {
     static func string(_ key: String) -> String { key }
@@ -69,16 +65,10 @@ enum L10n {
             // Simulate a request that returns after it has been cancelled.
             await withCheckedContinuation { pendingLoad = $0 }
         }
-        var result = ResolvedLyrics(
+        let result = ResolvedLyrics(
             lines: [LyricLine(text: "\(song.id):\(preference.rawValue)")],
             source: preference == .amll ? .amll : .netease
         )
-        if song.id == 4 {
-            result.isPureMusic = true
-            result.quality = .fallback
-        } else if song.id == 5 {
-            result = ResolvedLyrics(lines: [], source: .netease, plainText: "Unsynchronized lyrics")
-        }
         onUpdate(result)
         completedRequests.append(song.id)
         return result
@@ -126,7 +116,7 @@ enum L10n {
         try await waitUntil("Delayed request did not finish") {
             service.completedRequests.contains(2)
         }
-        precondition(lyrics.songID == 3 && lyrics.availability(for: player.currentSong) == .available)
+        precondition(lyrics.songID == 3)
         precondition(lyrics.lyrics.map(\.text) == ["3:automatic"])
         precondition(player.publishedLyrics == ["3:automatic"])
 
@@ -136,20 +126,10 @@ enum L10n {
         }
         precondition(service.requests == [1, 2, 3, 3])
 
-        player.currentSong = Song(id: 4)
-        try await waitUntil("An instrumental placeholder enabled the lyrics button") {
-            lyrics.songID == 4 && lyrics.availability(for: player.currentSong) == .unavailable
-        }
-        player.currentSong = Song(id: 5)
-        try await waitUntil("Plain lyrics did not enable the reader") {
-            lyrics.songID == 5 && lyrics.availability(for: player.currentSong) == .available
-        }
-
         player.currentSong = nil
         try await waitUntil("Clearing the current song left stale lyrics") {
             lyrics.songID == nil && lyrics.lyrics.isEmpty
         }
-        precondition(lyrics.availability(for: nil) == .unavailable)
         withExtendedLifetime(synchronizer) {}
         print("PASS: window-independent loading, rapid switching, stale response rejection, source changes, and clearing")
     }

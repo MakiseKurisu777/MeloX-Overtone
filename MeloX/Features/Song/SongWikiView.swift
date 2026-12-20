@@ -4,6 +4,6 @@ struct SongWikiView: View {
     let song: Song
 
     var body: some View {
-        SongDetailView(song: song, initialSection: .wiki)
+        SongDetailView(song: song)
     }
 }

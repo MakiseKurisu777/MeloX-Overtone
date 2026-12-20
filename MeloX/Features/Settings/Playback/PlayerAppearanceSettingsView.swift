@@ -8,6 +8,19 @@ struct PlayerAppearanceSettingsView: View {
 
         Form {
             Section {
+                Toggle("ui.settings.player_appearance.motion_artwork", isOn: $settings.motionArtworkEnabled)
+                if #available(iOS 26, *) {
+                    Toggle("ui.settings.player_appearance.lock_motion", isOn: $settings.lockMotionArtworkEnabled)
+                }
+            } footer: {
+                if #available(iOS 26, *) {
+                    Text("ui.settings.player_appearance.motion_hint")
+                } else {
+                    Text("ui.settings.player_appearance.legacy_motion_hint")
+                }
+            }
+
+            Section {
                 Picker(
                     "ui.settings.player_appearance.background_style",
                     selection: $settings.playerBackgroundStyle
@@ -16,7 +29,6 @@ struct PlayerAppearanceSettingsView: View {
                         Text(style.title).tag(style)
                     }
                 }
-                .id("ui.settings.player_appearance.background_style")
 
                 valueSlider(
                     title: L10n.string("ui.settings.player_appearance.saturation"),
@@ -26,7 +38,6 @@ struct PlayerAppearanceSettingsView: View {
                     valueText:
                         L10n.percent(settings.playerBackgroundSaturation)
                 )
-                .id("ui.settings.player_appearance.saturation")
 
                 if settings.playerBackgroundStyle != .blurredArtwork {
                     valueSlider(
@@ -39,7 +50,6 @@ struct PlayerAppearanceSettingsView: View {
                         valueText:
                             L10n.percent(settings.playerBackgroundMotionIntensity)
                     )
-                    .id("ui.settings.player_appearance.motion_speed")
 
                     if settings.playerBackgroundStyle == .flowingLight {
                         Toggle(
@@ -48,7 +58,6 @@ struct PlayerAppearanceSettingsView: View {
                                 $settings
                                     .playerBackgroundBeatEffectsEnabled
                         )
-                        .id("ui.settings.player_appearance.beat_vignette")
                     } else {
                         Toggle(
                             "ui.settings.player_appearance.audio_response",
@@ -56,7 +65,6 @@ struct PlayerAppearanceSettingsView: View {
                                 $settings
                                     .playerBackgroundAudioResponseEnabled
                         )
-                        .id("ui.settings.player_appearance.audio_response")
                     }
                 } else {
                     valueSlider(
@@ -67,20 +75,12 @@ struct PlayerAppearanceSettingsView: View {
                         valueText:
                             L10n.integer(Int(settings.playerBackgroundBlur))
                     )
-                    .id("ui.settings.player_appearance.blur")
                 }
-
-                Toggle(
-                    "ui.settings.player_appearance.motion_artwork",
-                    isOn: $settings.motionArtworkEnabled
-                )
-                .id("ui.settings.player_appearance.motion_artwork")
 
                 Toggle(
                     "ui.settings.player_appearance.shrink_paused_artwork",
                     isOn: $settings.shrinksPausedArtwork
                 )
-                .id("ui.settings.player_appearance.shrink_paused_artwork")
             } header: {
                 Text("ui.settings.player_appearance.background.section")
             } footer: {
@@ -96,7 +96,6 @@ struct PlayerAppearanceSettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .id("ui.settings.player_appearance.screen_awake")
             } header: {
                 Text("ui.settings.player_appearance.screen.section")
             } footer: {

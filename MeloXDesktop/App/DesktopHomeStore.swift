@@ -5,7 +5,6 @@ import Observation
 @Observable
 final class DesktopHomeStore {
     private(set) var recommendedPlaylists: [Playlist] = []
-    private(set) var recommendations: [HomeRecommendationSection] = []
     private(set) var newAlbums: [Album] = []
     private(set) var toplists: [Playlist] = []
     private(set) var topArtists: [Artist] = []
@@ -95,16 +94,6 @@ final class DesktopHomeStore {
         podcastPrograms = results.5.value ?? podcastPrograms
         featuredPodcasts = results.6.value ?? featuredPodcasts
         podcastCategories = results.7.value ?? podcastCategories
-        recommendations = HomeRecommendationFeed(
-            blocks: results.8.value?.blocks ?? [],
-            fallbacks: [
-                .recommendedPlaylists: .init(title: .standard, content: .playlists(recommendedPlaylists)),
-                .charts: .init(title: .standard, content: .playlists(toplists)),
-                .regionalHits: .init(title: .standard, content: .songs(newSongs)),
-                .listenedPodcastRecommendations: .init(title: .standard, content: .podcastPrograms(podcastPrograms)),
-            ],
-            includesPodcasts: settings.isContentFeatureEnabled(.podcasts)
-        ).sections
         if let payload = results.8.value {
             privateRadarPlaylist = Self.privateRadarPlaylist(in: payload)
         }

@@ -79,7 +79,7 @@ details summary {cursor:pointer;color:#56565c}
 #music .foot button,#music .more {color:LinkText;padding:3px 0}
 </style>
 <header><b>MeloX</b><span>歌曲评论与私信</span><small>iOS 交互原型</small><nav class="switch" aria-label="原型场景"><button data-scene="music">歌曲评论</button><button data-scene="mail">私信</button></nav></header>
-<main class="board"><section id="music"><div class="caption"><b>歌曲评论</b><small>歌曲菜单 → 评论 Sheet → 展开楼层</small></div><div class="phone"></div></section><section id="mail"><div class="caption"><b>私信</b><small>个人主页 → 私信 → 会话</small></div><div class="phone"></div></section></main>
+<main class="board"><section id="music"><div class="caption"><b>歌曲评论</b><small>歌曲菜单 → 评论 Sheet → 展开楼层</small></div><div class="phone"></div></section><section id="mail"><div class="caption"><b>私信</b><small>设置 Sheet → 私信 → 会话</small></div><div class="phone"></div></section></main>
 <script>
 const icons={close:'M6 6l12 12M18 6L6 18',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',play:'M7 4l13 8-13 8z',pause:'M8 5v14m8-14v14',music:'M9 16V6l10-2v10M9 16c0 3-6 4-6 1s6-4 6-1zm10-2c0 3-6 4-6 1s6-4 6-1z',heart:'M20 5c-3-3-7-1-8 2-2-3-6-5-9-1-4 5 3 10 9 14 5-4 12-10 8-15z',edit:'M14 5H5v15h15v-9M10 14l1-4 8-8 3 3-8 8z',mail:'M3 5h18v14H3z M3 6l9 7 9-7',chat:'M4 4h16v12H9l-5 4z'};
 const icon=k=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>';
@@ -160,18 +160,19 @@ function row(c){
 }
 function escapeText(s){const el=document.createElement('span');el.textContent=s;return el.innerHTML}
 function drawMail(){
- const home=frame('<div class="top"><b>MeloX</b>'+button('profile',avatar(0),'打开个人主页')+'</div><h1 class="title">首页</h1><div class="homeart">fairy stage</div><div class="sectionpad"><b>最近播放</b><p>fairy stage · C-CLAYS</p></div><div class="fill"></div>'+mini());
+ const home=frame('<div class="top"><b>MeloX</b>'+button('settings','设置')+'</div><h1 class="title">首页</h1><div class="homeart">fairy stage</div><div class="sectionpad"><b>最近播放</b><p>fairy stage · C-CLAYS</p></div><div class="fill"></div>'+mini());
  if(state.mail==='home'){mail.innerHTML=home;return}
- if(state.mail==='profile'){
-  mail.innerHTML=frame(backBar('home','首页',button('inbox',icon('mail'),'打开私信'))+'<h1 class="title">个人主页</h1><div class="sectionpad">'+avatar(0)+' '+names[0]+'</div>');
+ const settingsSheet=body=>behind(home)+sheet(body,'设置','home',{grip:false});
+ if(state.mail==='settings'){
+  mail.innerHTML=settingsSheet(closeBar('home','关闭设置')+'<h1 class="title">设置</h1><div class="account"><div class="row">听歌识曲</div>'+button('inbox','私信'+icon('next'),'打开私信','row')+'</div>');
   return;
  }
- if(state.mail==='contacts'){mail.innerHTML=frame(backBar('inbox','私信')+'<h1 class="title">选择联系人</h1><div class="scroll list">'+names.map((name,i)=>button('chat-'+i,avatar(i)+name,'','row')).join('')+'</div>');return}
+ if(state.mail==='contacts'){mail.innerHTML=settingsSheet(backBar('inbox','私信')+'<h1 class="title">选择联系人</h1><div class="scroll list">'+names.map((name,i)=>button('chat-'+i,avatar(i)+name,'','row')).join('')+'</div>');return}
  if(state.mail==='chat'){const id=state.chat,c=conversations.find(v=>v.i===id);
- mail.innerHTML=frame(backBar(state.chatSource,state.chatSource==='contacts'?'联系人':'私信')+'<div class="contacthead">'+avatar(id)+'<div>'+names[id]+'</div></div><div class="scroll msg">'+(c&&c.initial?'<small class="muted">'+c.initialTime+'</small><div class="bubble">'+escapeText(c.initial)+'</div>'+(id===1?share:''):'')+(histories.get(id)||[]).map(x=>'<div class="bubble mine">'+escapeText(x)+'</div>').join('')+'</div><form class="compose"><input aria-label="消息内容" placeholder="发消息…" maxlength="2000" required><button>发送</button></form>');const sc=mail.querySelector('.scroll');sc.scrollTop=sc.scrollHeight;return}
+ mail.innerHTML=settingsSheet(backBar(state.chatSource,state.chatSource==='contacts'?'联系人':'私信')+'<div class="contacthead">'+avatar(id)+'<div>'+names[id]+'</div></div><div class="scroll msg">'+(c&&c.initial?'<small class="muted">'+c.initialTime+'</small><div class="bubble">'+escapeText(c.initial)+'</div>'+(id===1?share:''):'')+(histories.get(id)||[]).map(x=>'<div class="bubble mine">'+escapeText(x)+'</div>').join('')+'</div><form class="compose"><input aria-label="消息内容" placeholder="发消息…" maxlength="2000" required><button>发送</button></form>');const sc=mail.querySelector('.scroll');sc.scrollTop=sc.scrollHeight;return}
  const all=state.filter==='all',items=conversations.filter(c=>all||c.unread);
  const tools='<div class="mailTools"><select aria-label="筛选会话" id="mailFilter"><option value="all">全部</option><option value="unread" '+(!all?'selected':'')+'>未读</option></select>'+button('contacts',icon('edit'),'新建私信','right')+'</div>';
- mail.innerHTML=frame(backBar('profile','个人主页',tools)+'<h1 class="title">'+(all?'私信':'未读私信')+'</h1><div class="scroll list">'+(items.map(row).join('')||'<p class="empty">没有未读会话</p>')+'</div>');
+ mail.innerHTML=settingsSheet(backBar('settings','设置',tools)+'<h1 class="title">'+(all?'私信':'未读私信')+'</h1><div class="scroll list">'+(items.map(row).join('')||'<p class="empty">没有未读会话</p>')+'</div>');
 }
 conversations.forEach(c=>{c.initial=c.preview;c.initialTime=c.time});
 function act(a){

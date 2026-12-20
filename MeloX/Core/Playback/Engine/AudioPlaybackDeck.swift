@@ -110,13 +110,13 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     func play() {
         wantsPlayback = true
         if player?.state == .stopped { seek(to: 0) }
-        player?.resume()
+        player?.resumeNonBlocking()
         if isReady { transition(to: .playing) }
     }
 
     func resumeInPlace() {
         wantsPlayback = true
-        player?.resume()
+        player?.resumeNonBlocking()
         if isReady { transition(to: .playing) }
     }
 
@@ -147,7 +147,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
             return
         }
         player.seek(to: max(seconds, 0))
-        player.resume()
+        player.resumeNonBlocking()
     }
 
     func enqueue(_ context: PreparedAutoMixContext) async {

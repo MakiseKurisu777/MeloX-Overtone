@@ -65,6 +65,17 @@ struct HomeRecommendationSection: Identifiable {
     private let titleSource: HomeRecommendationTitle
     let content: HomeRecommendationContent
 
+    #if CLARIA_PAD18
+    func filtered(_ content: HomeRecommendationContent) -> Self {
+        Self(slot: slot, titleSource: titleSource, content: content)
+    }
+
+    private init(slot: HomeRecommendationSlot, titleSource: HomeRecommendationTitle, content: HomeRecommendationContent) {
+        self.slot = slot
+        self.titleSource = titleSource
+        self.content = content
+    }
+    #endif
     var id: HomeRecommendationSlot { slot }
     var title: String { titleSource.localized(for: slot) }
 

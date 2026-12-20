@@ -50,6 +50,16 @@ struct NowPlayingTransitionCoordinator: Equatable {
         }
     }
 
+    // Mount expensive pages at first use. Keep them alive after that so
+    // scroll state and interruptible exit animations survive a reversal.
+    private(set) var hasOpenedQueue = false
+    private(set) var hasOpenedLyrics = false
+
+    private mutating func recordVisit(_ destination: NowPlayingPage) {
+        if destination == .queue { hasOpenedQueue = true }
+        if destination == .lyrics { hasOpenedLyrics = true }
+    }
+
     private(set) var page: NowPlayingPage
     private(set) var transition: NowPlayingTransitionContext?
     private(set) var lyricsEntrancePhase: LyricsEntrancePhase = .presented
@@ -69,6 +79,8 @@ struct NowPlayingTransitionCoordinator: Equatable {
         now: ContinuousClock.Instant = .now
     ) {
         page = initialPage
+        hasOpenedQueue = initialPage == .queue
+        hasOpenedLyrics = initialPage == .lyrics
         lyricsOpacityTransition = .settled(
             at: initialPage == .lyrics ? 1 : 0,
             now: now
@@ -137,10 +149,47 @@ struct NowPlayingTransitionCoordinator: Equatable {
         usesAppleMusicLyrics: Bool,
         isQueueSongHeaderHidden: Bool,
         motion: NowPlayingMotionSpec.PageMotion,
+        requestID: UUID = UUID(),
         now: ContinuousClock.Instant = .now
     ) {
         let source = page
         guard source != destination else { return }
+        recordVisit(destination)
+
+#if CLARIA_PAD18
+        // Pad18 uses one uniform opacity cross-fade for every page switch.
+        // Do not stage lyrics behind a focus-readiness gate: the page mounts
+        // at full opacity and AppleMusicLyricsView aligns its own focus.
+        lyricsEntrancePhase = .presented
+        lyricsOpacityTransition = .settled(
+            at: destination == .lyrics ? 1 : 0,
+            now: now
+        )
+        lyricsSpatialTransition = .settled(
+            at: destination == .lyrics ? 1 : 0,
+            animationSpec: motion.lyricsSpatialPresentation,
+            now: now
+        )
+        queueOpacityTransition = .settled(
+            at: destination == .queue ? 1 : 0,
+            now: now
+        )
+        queueSpatialTransition = .settled(
+            at: destination == .queue ? 1 : 0,
+            animationSpec: motion.queueSpatialPresentation,
+            now: now
+        )
+        transition = NowPlayingTransitionContext(
+            id: requestID,
+            source: source,
+            destination: destination,
+            entersFromHiddenQueue: false,
+            usesStagedLyricsEntrance: false,
+            interruptsLyricsExit: false
+        )
+        page = destination
+        return
+#endif
 
         let startsLyricsEntrance =
             source != .lyrics
@@ -153,7 +202,6 @@ struct NowPlayingTransitionCoordinator: Equatable {
             startsLyricsEntrance
             && lyricsOpacityTransition.targetProgress < 1
             && currentOpacityProgress > 0.000_1
-        let requestID = UUID()
         let context = NowPlayingTransitionContext(
             id: requestID,
             source: source,
@@ -351,6 +399,7 @@ struct NowPlayingTransitionCoordinator: Equatable {
         to page: NowPlayingPage,
         now: ContinuousClock.Instant = .now
     ) {
+        recordVisit(page)
         self.page = page
         transition = nil
         lyricsEntrancePhase = .presented

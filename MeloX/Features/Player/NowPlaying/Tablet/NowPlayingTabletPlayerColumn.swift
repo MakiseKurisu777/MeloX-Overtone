@@ -68,7 +68,6 @@ private struct NowPlayingTabletMetadata: View {
                 .lineLimit(1)
 
                 HStack(spacing: 8) {
-                    HeartModeNowPlayingBadge()
                     ListenTogetherNowPlayingBadge()
                 }
             }

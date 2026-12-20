@@ -11,10 +11,10 @@ final class LibraryStore {
     private(set) var profile: AccountProfile?
     private(set) var accountDetail: AccountDetail?
     private(set) var favoriteSongs: [Song] = []
+    var homeRecommendationIDs: Set<Int> = []
     private(set) var favoritePlaylists: [Playlist] = []
     private(set) var favoriteAlbums: [Album] = []
     private(set) var favoriteArtists: [Artist] = []
-    private(set) var subscribedPodcasts: [Podcast] = []
     private(set) var recentSongs: [Song] = []
     private(set) var recentCollections: [RecentMusicCollection] = []
     private(set) var playlistPlayDates: [Int: Date] = [:]
@@ -22,11 +22,6 @@ final class LibraryStore {
     var likedPlaylistID: Int? { likedPlaylist?.id }
     private(set) var favoriteSongTotalCount = 0
     private(set) var favoriteSongsNextOffset = 0
-    private(set) var subscribedPodcastTotalCount = 0
-    private(set) var subscribedPodcastsNextOffset = 0
-    private(set) var hasMoreSubscribedPodcasts = false
-    private(set) var isLoadingMoreSubscribedPodcasts = false
-    private(set) var subscribedPodcastsLoadMoreError: String?
     private(set) var phase: LoadingPhase = .loaded
     private(set) var errorMessage: String?
 
@@ -50,15 +45,6 @@ final class LibraryStore {
     private var favoriteSongIDs: [Int] = []
 
     private var favoriteSongIDSet: Set<Int> = []
-
-    @ObservationIgnored
-    private let subscribedPodcastPageSize = 50
-
-    @ObservationIgnored
-    private var subscribedPodcastPageLoadTask: Task<Void, Never>?
-
-    @ObservationIgnored
-    private var subscribedPodcastPageLoadID: UUID?
 
     init(api: NeteaseAPI, settings: AppSettings) {
         self.api = api
@@ -123,10 +109,6 @@ final class LibraryStore {
             favoriteAlbums.insert(album, at: 0)
         }
         await persistContent()
-    }
-
-    func contains(podcast: Podcast) -> Bool {
-        subscribedPodcasts.contains { $0.id == podcast.id }
     }
 
     func recordCollectionPlayback(_ collection: ListenedCollection) {
@@ -194,7 +176,6 @@ final class LibraryStore {
         }
         phase = .loading
         errorMessage = nil
-        subscribedPodcastsLoadMoreError = nil
 
         do {
             let loadedProfile = try await api.accountProfile()
@@ -204,6 +185,14 @@ final class LibraryStore {
             loadedCookie = cookie
 
             var partialFailures: [String] = []
+            var interrupted = false
+            func recordFailure(_ error: Error, _ message: String) {
+                if !force, (error as? URLError)?.code == .networkConnectionLost {
+                    interrupted = true
+                } else {
+                    partialFailures.append(message)
+                }
+            }
             do {
                 let loadedAccountDetail = try await api.userDetail(
                     userID: loadedProfile.id
@@ -227,7 +216,7 @@ final class LibraryStore {
             } catch is CancellationError {
                 return
             } catch {
-                partialFailures.append(L10n.format("ui.library.error.playlists", error.localizedDescription))
+                recordFailure(error, L10n.format("ui.library.error.playlists", error.localizedDescription))
             }
 
             var refreshedAlbums: [Album]?
@@ -241,7 +230,7 @@ final class LibraryStore {
             } catch is CancellationError {
                 return
             } catch {
-                partialFailures.append(
+                recordFailure(error,
                     L10n.format("ui.library.error.favorite_albums", error.localizedDescription)
                 )
             }
@@ -253,34 +242,9 @@ final class LibraryStore {
             } catch is CancellationError {
                 return
             } catch {
-                partialFailures.append(
+                recordFailure(error,
                     L10n.format("ui.library.error.favorite_artists", error.localizedDescription)
                 )
-            }
-
-            if settings.isContentFeatureEnabled(.podcasts) {
-                do {
-                    let page = try await api.subscribedPodcasts(
-                        limit: subscribedPodcastPageSize
-                    )
-                    guard isCurrentRefresh(cookie) else { return }
-                    subscribedPodcasts = normalizedSubscribedPodcasts(
-                        page.podcasts
-                    )
-                    subscribedPodcastTotalCount = max(
-                        page.totalCount ?? subscribedPodcasts.count,
-                        subscribedPodcasts.count
-                    )
-                    subscribedPodcastsNextOffset = page.podcasts.count
-                    hasMoreSubscribedPodcasts = page.hasMore
-                    subscribedPodcastsLoadMoreError = nil
-                } catch is CancellationError {
-                    return
-                } catch {
-                    partialFailures.append(
-                        L10n.format("ui.library.error.subscribed_podcasts", error.localizedDescription)
-                    )
-                }
             }
 
             do {
@@ -315,7 +279,7 @@ final class LibraryStore {
             } catch is CancellationError {
                 return
             } catch {
-                partialFailures.append(L10n.format("ui.library.error.favorite_songs", error.localizedDescription))
+                recordFailure(error, L10n.format("ui.library.error.favorite_songs", error.localizedDescription))
             }
 
             guard isCurrentRefresh(cookie) else { return }
@@ -332,7 +296,7 @@ final class LibraryStore {
                 } catch is CancellationError {
                     return
                 } catch {
-                    partialFailures.append(
+                    recordFailure(error,
                         L10n.format("ui.library.error.history", error.localizedDescription)
                     )
                 }
@@ -348,7 +312,7 @@ final class LibraryStore {
                     partialFailures.joined(separator: "\n")
                 )
             }
-            lastSuccessfulRefresh = partialFailures.isEmpty ? Date() : nil
+            lastSuccessfulRefresh = !interrupted && partialFailures.isEmpty ? Date() : nil
             phase = .loaded
             await persistContent()
         } catch is CancellationError {
@@ -364,7 +328,9 @@ final class LibraryStore {
                 phase = .failed(error.localizedDescription)
             } else {
                 phase = .loaded
-                errorMessage = L10n.format("ui.library.error.account_refresh", error.localizedDescription)
+                if force || (error as? URLError)?.code != .networkConnectionLost {
+                    errorMessage = L10n.format("ui.library.error.account_refresh", error.localizedDescription)
+                }
             }
         }
     }
@@ -372,86 +338,6 @@ final class LibraryStore {
     private func isCurrentRefresh(_ cookie: String) -> Bool {
         !Task.isCancelled && refreshingCookie == cookie
             && settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines) == cookie
-    }
-
-    func loadMoreSubscribedPodcasts() async {
-        guard settings.isContentFeatureEnabled(.podcasts) else { return }
-        if let subscribedPodcastPageLoadTask {
-            await subscribedPodcastPageLoadTask.value
-            return
-        }
-
-        guard hasMoreSubscribedPodcasts else { return }
-
-        let requestedOffset = subscribedPodcastsNextOffset
-        let loadID = UUID()
-        let loadTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.loadSubscribedPodcastPage(
-                offset: requestedOffset
-            )
-        }
-        subscribedPodcastPageLoadID = loadID
-        subscribedPodcastPageLoadTask = loadTask
-
-        await loadTask.value
-
-        guard subscribedPodcastPageLoadID == loadID else { return }
-        subscribedPodcastPageLoadTask = nil
-        subscribedPodcastPageLoadID = nil
-    }
-
-    func loadRemainingSubscribedPodcasts() async {
-        while hasMoreSubscribedPodcasts {
-            guard !Task.isCancelled else { return }
-            let previousOffset = subscribedPodcastsNextOffset
-            await loadMoreSubscribedPodcasts()
-            guard subscribedPodcastsNextOffset > previousOffset else {
-                return
-            }
-        }
-    }
-
-    private func loadSubscribedPodcastPage(
-        offset requestedOffset: Int
-    ) async {
-        isLoadingMoreSubscribedPodcasts = true
-        subscribedPodcastsLoadMoreError = nil
-        defer { isLoadingMoreSubscribedPodcasts = false }
-
-        do {
-            let page = try await api.subscribedPodcasts(
-                offset: requestedOffset,
-                limit: subscribedPodcastPageSize
-            )
-            try Task.checkCancellation()
-            guard subscribedPodcastsNextOffset == requestedOffset else {
-                return
-            }
-
-            var loadedIDs = Set(subscribedPodcasts.map(\.id))
-            subscribedPodcasts.append(
-                contentsOf: normalizedSubscribedPodcasts(
-                    page.podcasts
-                ).filter {
-                    loadedIDs.insert($0.id).inserted
-                }
-            )
-            subscribedPodcastsNextOffset =
-                requestedOffset + page.podcasts.count
-            subscribedPodcastTotalCount = max(
-                page.totalCount ?? subscribedPodcastTotalCount,
-                subscribedPodcasts.count
-            )
-            hasMoreSubscribedPodcasts =
-                page.hasMore && !page.podcasts.isEmpty
-            await persistContent()
-        } catch is CancellationError {
-            return
-        } catch {
-            subscribedPodcastsLoadMoreError =
-                error.localizedDescription
-        }
     }
 
     func toggle(song: Song) {
@@ -507,55 +393,6 @@ final class LibraryStore {
                 self.errorMessage = error.localizedDescription
             }
             await self.persistContent()
-        }
-    }
-
-    func toggle(podcast: Podcast) {
-        guard isLoggedIn else {
-            errorMessage = APIError.notLoggedIn.localizedDescription
-            return
-        }
-
-        let desiredState = !contains(podcast: podcast)
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await self.setPodcastSubscribed(
-                    podcast,
-                    isSubscribed: desiredState
-                )
-            } catch is CancellationError {
-                return
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    func setPodcastSubscribed(
-        _ podcast: Podcast,
-        isSubscribed: Bool
-    ) async throws {
-        guard isLoggedIn else { throw APIError.notLoggedIn }
-
-        let previousPodcasts = subscribedPodcasts
-        let previousTotalCount = subscribedPodcastTotalCount
-        let previousNextOffset = subscribedPodcastsNextOffset
-        let previousHasMore = hasMoreSubscribedPodcasts
-        setLocalPodcast(podcast, isSubscribed: isSubscribed)
-
-        do {
-            try await api.setPodcastSubscribed(
-                id: podcast.id,
-                isSubscribed: isSubscribed
-            )
-        } catch {
-            subscribedPodcasts = previousPodcasts
-            subscribedPodcastTotalCount = previousTotalCount
-            subscribedPodcastsNextOffset = previousNextOffset
-            hasMoreSubscribedPodcasts = previousHasMore
-            await persistContent()
-            throw error
         }
     }
 
@@ -635,16 +472,12 @@ final class LibraryStore {
         albumIndex = LibraryIndexCache()
         artistIndex = LibraryIndexCache()
         lastSuccessfulRefresh = nil
-        subscribedPodcastPageLoadTask?.cancel()
-        subscribedPodcastPageLoadTask = nil
-        subscribedPodcastPageLoadID = nil
         profile = nil
         accountDetail = nil
         favoriteSongs = []
         favoritePlaylists = []
         favoriteAlbums = []
         favoriteArtists = []
-        subscribedPodcasts = []
         recentSongs = []
         recentCollections = []
         playlistPlayDates = [:]
@@ -654,11 +487,6 @@ final class LibraryStore {
         favoriteSongIDSet = []
         favoriteSongTotalCount = 0
         favoriteSongsNextOffset = 0
-        subscribedPodcastTotalCount = 0
-        subscribedPodcastsNextOffset = 0
-        hasMoreSubscribedPodcasts = false
-        isLoadingMoreSubscribedPodcasts = false
-        subscribedPodcastsLoadMoreError = nil
     }
 
     private func setLocalSong(
@@ -686,33 +514,6 @@ final class LibraryStore {
         persistContentInBackground()
     }
 
-    private func setLocalPodcast(
-        _ podcast: Podcast,
-        isSubscribed: Bool
-    ) {
-        let wasSubscribed =
-            contains(podcast: podcast) || podcast.isSubscribed
-        subscribedPodcasts.removeAll { $0.id == podcast.id }
-
-        if isSubscribed {
-            var summary = podcast
-            summary.isSubscribed = true
-            subscribedPodcasts.insert(summary, at: 0)
-        }
-
-        if wasSubscribed != isSubscribed {
-            subscribedPodcastTotalCount += isSubscribed ? 1 : -1
-        }
-        subscribedPodcastTotalCount = max(
-            subscribedPodcastTotalCount,
-            subscribedPodcasts.count
-        )
-        subscribedPodcastsNextOffset = subscribedPodcasts.count
-        hasMoreSubscribedPodcasts =
-            subscribedPodcastsNextOffset < subscribedPodcastTotalCount
-        persistContentInBackground()
-    }
-
     private func restoreContent(_ snapshot: LibraryContentSnapshot) {
         profile = snapshot.profile
         accountDetail = snapshot.accountDetail
@@ -725,10 +526,6 @@ final class LibraryStore {
         favoritePlaylists = snapshot.favoritePlaylists
         favoriteAlbums = snapshot.favoriteAlbums
         favoriteArtists = snapshot.favoriteArtists
-        subscribedPodcasts = snapshot.subscribedPodcasts
-        subscribedPodcastTotalCount = snapshot.subscribedPodcastTotalCount
-        subscribedPodcastsNextOffset = snapshot.subscribedPodcastsNextOffset
-        hasMoreSubscribedPodcasts = snapshot.hasMoreSubscribedPodcasts
         recentSongs = snapshot.recentSongs
         playlistPlayDates = snapshot.playlistPlayDates ?? [:]
         recentCollections = snapshot.recentCollections ?? []
@@ -761,10 +558,6 @@ final class LibraryStore {
             favoritePlaylists: favoritePlaylists,
             favoriteAlbums: favoriteAlbums,
             favoriteArtists: favoriteArtists,
-            subscribedPodcasts: subscribedPodcasts,
-            subscribedPodcastTotalCount: subscribedPodcastTotalCount,
-            subscribedPodcastsNextOffset: subscribedPodcastsNextOffset,
-            hasMoreSubscribedPodcasts: hasMoreSubscribedPodcasts,
             recentSongs: recentSongs,
             likedPlaylistID: likedPlaylistID,
             favoriteAddedDates: favoriteAddedDates,
@@ -775,20 +568,6 @@ final class LibraryStore {
         await api.pageContentCache.store(snapshot, for: LibraryContentSnapshot.cacheKey)
     }
 
-    private func normalizedSubscribedPodcasts(
-        _ podcasts: [Podcast]
-    ) -> [Podcast] {
-        var identifiers = Set<Int>()
-        return podcasts.compactMap { podcast in
-            guard podcast.id > 0,
-                  identifiers.insert(podcast.id).inserted else {
-                return nil
-            }
-            var subscribedPodcast = podcast
-            subscribedPodcast.isSubscribed = true
-            return subscribedPodcast
-        }
-    }
 }
 
 private enum LibraryOperationError: LocalizedError {

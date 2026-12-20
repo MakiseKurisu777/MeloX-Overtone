@@ -7,19 +7,10 @@ struct DesktopLyricsAppearanceSettingsView: View {
         @Bindable var settings = model.settings
         @Bindable var appleMusicLyrics = model.settings.appleMusicLyrics
 
-        Group {
+        ScrollView {
             Form {
-                Section {
+                Section("ui.settings.lyrics.appearance.section.typography") {
                     LabeledContent("ui.settings.lyrics.appearance.style", value: LyricsStyle.appleMusic.title)
-                    Toggle(isOn: $settings.usesMelismaRenderer) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: "MelismaKit")
-                            Text("ui.settings.lyrics.appearance.melisma.description")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
 
                     Picker(
                         "ui.settings.lyrics.appearance.motion_preset",
@@ -62,10 +53,10 @@ struct DesktopLyricsAppearanceSettingsView: View {
                             }
                         }
                     }
-                } header: {
-                    Text("ui.settings.lyrics.appearance.section.typography")
-                } footer: {
-                    SettingsNote(text: appleMusicLyrics.motionPreset.description)
+
+                    Text(appleMusicLyrics.motionPreset.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("ui.settings.lyrics.appearance.section.apple_music_layout") {
@@ -194,7 +185,8 @@ struct DesktopLyricsAppearanceSettingsView: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.columns)
+            .padding()
         }
         .scrollIndicators(.automatic)
     }

@@ -37,9 +37,7 @@ struct WatchSynchronizedLyricText: View {
             && preferences.showsRomanization
             ? WatchLyricRomanizationAligner.units(
                 for: line,
-                activeSyllables: activeSyllables,
-                usesReadingAlignment:
-                    preferences.usesRomanizationReadingAlignment
+                activeSyllables: activeSyllables
             )
             : []
     }

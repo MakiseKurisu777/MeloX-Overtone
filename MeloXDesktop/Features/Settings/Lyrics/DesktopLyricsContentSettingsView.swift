@@ -11,7 +11,7 @@ struct DesktopLyricsContentSettingsView: View {
     var body: some View {
         @Bindable var settings = model.settings
 
-        Group {
+        ScrollView {
             Form {
                 Section("ui.settings.lyrics.content.section.translation_pronunciation") {
                     Toggle(
@@ -19,21 +19,6 @@ struct DesktopLyricsContentSettingsView: View {
                         isOn: $settings.lyricsRomanizationEnabled
                     )
                     if settings.lyricsRomanizationEnabled {
-                        Toggle(
-                            isOn:
-                                $settings
-                                    .lyricsRomanizationReadingAlignment
-                        ) {
-                            SettingsControlLabel(
-                                "ui.settings.lyrics.content.romanization_reading_alignment",
-                                subtitle: L10n.string(
-                                    "ui.settings.lyrics.content.romanization_reading_alignment.summary"
-                                ),
-                                detail:
-                                    "ui.settings.lyrics.content.romanization_reading_alignment.footer"
-                            )
-                        }
-
                         Picker(
                             "ui.settings.lyrics.content.romanization_display_range",
                             selection:
@@ -123,7 +108,7 @@ struct DesktopLyricsContentSettingsView: View {
                     }
                 }
 
-                Section {
+                Section("ui.settings.lyrics.content.section.source") {
                     Picker(
                         "ui.settings.lyrics.content.default_source",
                         selection: $settings.lyricsSourcePreference
@@ -140,23 +125,19 @@ struct DesktopLyricsContentSettingsView: View {
                         "ui.settings.lyrics.content.qq_source",
                         isOn: $settings.lyricsQQMusicSourceEnabled
                     )
-                } header: {
-                    Text("ui.settings.lyrics.content.section.source")
-                } footer: {
-                    SettingsNote("ui.settings.lyrics.content.source.footer")
+                    Text("ui.settings.lyrics.content.source.footer")
+                        .foregroundStyle(.secondary)
                 }
 
                 CustomLyricsSettingsSection(settings: settings)
 
-                Section {
+                Section("ui.settings.lyrics.content.section.performer_layout") {
                     Toggle(
                         "ui.settings.lyrics.content.duet_layout",
                         isOn: $settings.lyricsDuetLayoutEnabled
                     )
-                } header: {
-                    Text("ui.settings.lyrics.content.section.performer_layout")
-                } footer: {
-                    SettingsNote("ui.settings.lyrics.content.duet_layout.footer")
+                    Text("ui.settings.lyrics.content.duet_layout.footer")
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("ui.settings.lyrics.content.section.word_by_word") {
@@ -310,7 +291,8 @@ struct DesktopLyricsContentSettingsView: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.columns)
+            .padding()
         }
         .scrollIndicators(.automatic)
     }

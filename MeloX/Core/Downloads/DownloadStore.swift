@@ -19,16 +19,66 @@ nonisolated struct DownloadStorageRepairResult: Sendable {
 
 @MainActor
 @Observable
+final class DownloadEntry: Identifiable {
+    let id: Int
+    let song: Song
+    var progress: ActiveSongDownload
+    var started = false
+
+    init(_ job: PendingSongDownload) {
+        song = job.song
+        id = job.song.id
+        progress = ActiveSongDownload(song: job.song, quality: job.quality,
+                                      receivedByteCount: 0, expectedByteCount: nil)
+    }
+}
+
+// A slot spans URL resolution, the network transfer and final installation.
+nonisolated struct DownloadSlots {
+    private(set) var ids: Set<UUID> = []
+    mutating func admit(_ id: UUID, limit: Int) -> Bool {
+        guard ids.count < limit else { return false }
+        return ids.insert(id).inserted
+    }
+    mutating func restore(_ attached: Set<UUID>) { ids.formUnion(attached) }
+    mutating func release(_ id: UUID) { ids.remove(id) }
+}
+
+@MainActor
+@Observable
 final class DownloadStore {
     private(set) var downloads: [DownloadedSong]
     // Song rows observe membership only. Byte progress changes on every delegate callback.
     private var downloadedSongIDs: Set<Int>
     private var downloadingSongIDs: Set<Int> = []
-    private(set) var activeDownloads: [Int: ActiveSongDownload] = [:]
+    private(set) var activeDownloads: [Int: DownloadEntry] = [:]
+    private(set) var activeOrder: [Int] = []
+    @ObservationIgnored private var slots = DownloadSlots()
+    var parallelLimit: Int = min(8, max(1, UserDefaults.standard.object(forKey: "downloads.parallelLimit") as? Int ?? 3)) {
+        didSet {
+            UserDefaults.standard.set(parallelLimit, forKey: "downloads.parallelLimit")
+            transferClient.setParallelLimit(parallelLimit)
+            prepareWaitingDownloads()
+        }
+    }
+    var speedLimitKB: Int = max(0, UserDefaults.standard.integer(forKey: "downloads.speedLimitKB")) {
+        didSet {
+            UserDefaults.standard.set(speedLimitKB, forKey: "downloads.speedLimitKB")
+            transferClient.setSpeedLimit(speedLimitKB)
+        }
+    }
+    var bytesPerSecond: Int64 { transferClient.bytesPerSecond }
+    var runningCount: Int { transferClient.runningCount }
+    var orderedEntries: [DownloadEntry] { activeOrder.compactMap { activeDownloads[$0] } }
     private(set) var errorMessage: String?
 
     private(set) var hasActiveDownloads = false
     private(set) var completedInBatch = 0
+    @ObservationIgnored private let transferPublisher = TransferPublisher()
+
+    func refreshDownloadActivity(resetDismissal: Bool = false) {
+        transferPublisher.update(self, force: true, resetDismissal: resetDismissal)
+    }
     private var activeFractionSum = 0.0
     private var downloadsWithKnownLength = 0
 
@@ -119,6 +169,8 @@ final class DownloadStore {
         downloadedSongIDs = Set(resolvedDownloads.map(\.id))
         errorMessage = initialErrorMessage
         self.transferClient.store = self
+        self.transferClient.setParallelLimit(parallelLimit)
+        self.transferClient.setSpeedLimit(speedLimitKB)
         guard let resolvedDatabase else { return }
         do {
             let scope = PageContentCache.scope(for: settings.cookie)
@@ -131,8 +183,10 @@ final class DownloadStore {
             }
             Task {
                 let attached = await self.transferClient.reconnect()
+                slots.restore(attached)
                 waiting.removeAll { attached.contains($0) }
                 restored = true
+                refreshDownloadActivity()
                 prepareWaitingDownloads()
             }
         } catch { errorMessage = error.localizedDescription }
@@ -186,6 +240,7 @@ final class DownloadStore {
             try database.savePending(jobs)
             errorMessage = nil
             for job in jobs { register(job) }
+            refreshDownloadActivity()
             prepareWaitingDownloads()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -194,9 +249,9 @@ final class DownloadStore {
         pending[job.id] = job
         waiting.append(job.id)
         downloadingSongIDs.insert(job.song.id)
-        if !hasActiveDownloads { hasActiveDownloads = true }
-        activeDownloads[job.song.id] = ActiveSongDownload(song: job.song, quality: job.quality,
-                                                         receivedByteCount: 0, expectedByteCount: nil)
+        if !hasActiveDownloads { transferPublisher.begin(); hasActiveDownloads = true }
+        activeOrder.append(job.song.id)
+        activeDownloads[job.song.id] = DownloadEntry(job)
     }
 
     func recordPlayback(_ song: Song) {
@@ -223,9 +278,10 @@ final class DownloadStore {
         guard let job = pending.values.first(where: { $0.song.id == songID }) else { return }
         do {
             try database?.removePending(job.id)
-            forget(job)
             resolving[job.id]?.cancel()
             transferClient.cancel(id: job.id)
+            transferPublisher.cancelled += 1
+            forget(job)
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -279,12 +335,15 @@ final class DownloadStore {
                 resolving[id]?.cancel()
                 transferClient.cancel(id: id)
             }
+            transferPublisher.cancelled += pending.count
             pending.removeAll()
             waiting.removeAll()
+            slots = DownloadSlots()
+            activeOrder.removeAll()
             activeDownloads.removeAll()
             downloadingSongIDs.removeAll()
-            resetBatchProgress()
             downloads.removeAll()
+            resetBatchProgress()
             downloadedSongIDs.removeAll()
             try storage.removeAllFiles()
         } catch {
@@ -367,6 +426,13 @@ final class DownloadStore {
 
     func isPending(_ id: UUID) -> Bool { pending[id] != nil }
 
+    func markStarted(_ id: UUID, _ started: Bool) {
+        guard let job = pending[id], let entry = activeDownloads[job.song.id],
+              entry.started != started else { return }
+        entry.started = started
+        transferPublisher.update(self)
+    }
+
     func updateProgress(id: UUID, received: Int64, expected: Int64) {
         guard pending[id] != nil else { return }
         pendingProgress[id] = (received, expected)
@@ -380,16 +446,18 @@ final class DownloadStore {
             }
             pendingProgress.removeAll(keepingCapacity: true)
             progressFlush = nil
+            transferPublisher.update(self)
         }
     }
 
     private func applyProgress(songID: Int, received: Int64, expected: Int64) {
-        guard var active = activeDownloads[songID] else { return }
+        guard let entry = activeDownloads[songID] else { return }
+        var active = entry.progress
         let prior = active.fractionCompleted
         active.receivedByteCount = received
         active.expectedByteCount = expected > 0 ? expected : nil
         let next = active.fractionCompleted
-        activeDownloads[songID] = active
+        entry.progress = active
         if prior != next {
             activeFractionSum += (next ?? 0) - (prior ?? 0)
             if prior == nil { downloadsWithKnownLength += 1 }
@@ -399,6 +467,7 @@ final class DownloadStore {
 
     private func resetBatchProgress() {
         hasActiveDownloads = false
+        refreshDownloadActivity()
         progressFlush?.cancel()
         progressFlush = nil
         pendingProgress.removeAll()
@@ -418,6 +487,8 @@ final class DownloadStore {
                 pending[id] = job
                 pendingProgress[id] = nil
                 applyProgress(songID: job.song.id, received: 0, expected: 0)
+                slots.release(id)
+                markStarted(id, false)
                 if !waiting.contains(id) { waiting.append(id) }
                 prepareWaitingDownloads()
                 return
@@ -448,7 +519,8 @@ final class DownloadStore {
     func fail(id: UUID, error: Error) {
         guard let job = pending[id] else { return }
         do { try database?.removePending(id) }
-        catch { errorMessage = error.localizedDescription; return }
+        catch { errorMessage = error.localizedDescription }
+        transferPublisher.failed += 1
         forget(job)
         errorMessage = L10n.format("ui.error.download.song_failed", job.song.name, error.localizedDescription)
     }
@@ -456,26 +528,31 @@ final class DownloadStore {
     private func forget(_ job: PendingSongDownload) {
         pending[job.id] = nil
         pendingProgress[job.id] = nil
-        if let fraction = activeDownloads.removeValue(forKey: job.song.id)?.fractionCompleted {
+        slots.release(job.id)
+        activeOrder.removeAll { $0 == job.song.id }
+        if let fraction = activeDownloads.removeValue(forKey: job.song.id)?.progress.fractionCompleted {
             activeFractionSum -= fraction
             downloadsWithKnownLength -= 1
         }
         downloadingSongIDs.remove(job.song.id)
         if downloadingSongIDs.isEmpty { resetBatchProgress() }
+        else { transferPublisher.update(self) }
         waiting.removeAll { $0 == job.id }
+        prepareWaitingDownloads()
     }
 
     private func prepareWaitingDownloads() {
         guard restored else { return }
         // Only URL resolution needs app execution time. Once submitted, iOS owns the transfer.
-        if !waiting.isEmpty, preparationTime == .invalid {
+        if !waiting.isEmpty, slots.ids.count < parallelLimit, preparationTime == .invalid {
             preparationTime = UIApplication.shared.beginBackgroundTask(withName: "Resolve song downloads") { [weak self] in
                 self?.endPreparationTime()
             }
         }
-        while resolving.count < 3, !waiting.isEmpty {
+        while slots.ids.count < parallelLimit, !waiting.isEmpty {
             let id = waiting.removeFirst()
-            guard var job = pending[id] else { continue }
+            guard var job = pending[id], slots.admit(id, limit: parallelLimit) else { continue }
+            markStarted(id, true)
             resolving[id] = Task {
                 defer {
                     resolving[id] = nil

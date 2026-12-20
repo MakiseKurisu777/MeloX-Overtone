@@ -54,6 +54,11 @@ struct MeloXApp: App {
             }
         )
         PlaybackIntentHandler.shared.player = player
+        ClariaTransport.execute = { [weak player] action in
+            guard let player else { return }
+            await player.performWidgetAction(action)
+            ClariaWidgetPublisher.shared.refresh(player)
+        }
         let listenTogether = ListenTogetherStore(
             api: api,
             player: player

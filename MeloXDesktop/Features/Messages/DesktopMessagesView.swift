@@ -26,11 +26,8 @@ struct DesktopMessagesView: View {
                         .frame(minWidth: 270, idealWidth: 330, maxWidth: 410)
 
                     if let selectedContact {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Button("ui.common.close", systemImage: "chevron.backward") { self.selectedContact = nil }
-                                .buttonStyle(.borderless).padding(.leading, 16)
-                            DesktopConversationPane(contact: selectedContact).id(selectedContact.id)
-                        }
+                        DesktopConversationPane(contact: selectedContact)
+                            .id(selectedContact.id)
                     } else {
                         ContentUnavailableView(
                             "ui.desktop.messages.select_conversation",
@@ -70,21 +67,11 @@ struct DesktopMessagesView: View {
             }
             .environment(model)
         }
-        .onChange(of: selectedContact?.id, initial: true) { _, id in model.ui.isConversationOpen = id != nil }
-        .onDisappear { model.ui.isConversationOpen = false }
         .task(id: model.settings.cookie) { await load() }
     }
 
     private var conversationList: some View {
         VStack(spacing: 0) {
-            HStack {
-                ForEach([InboxFeed.followers, .comments, .notices]) { feed in
-                    Button(feed == .comments ? L10n.string("ui.messages.interactions") : feed.title) {
-                        model.ui.navigate(to: .activity(feed))
-                    }.buttonStyle(.borderless)
-                }
-            }.padding(10)
-            Divider()
             HStack {
                 Text("ui.desktop.messages.conversations")
                     .font(.title2.bold())
@@ -105,7 +92,7 @@ struct DesktopMessagesView: View {
                     } label: {
                         HStack(spacing: 11) {
                             DesktopArtworkView(url: contact.artworkURL, cornerRadius: 999)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
                                 .clipShape(.circle)
 
                             VStack(alignment: .leading, spacing: 4) {
@@ -143,7 +130,7 @@ struct DesktopMessagesView: View {
                     .buttonStyle(.plain)
                     .listRowBackground(
                         selectedContact?.id == contact.id
-                            ? model.settings.accent.color.opacity(0.12)
+                            ? Color.accentColor.opacity(0.12)
                             : Color.clear
                     )
                 }
@@ -184,7 +171,7 @@ struct DesktopMessagesView: View {
         }
         phase = .loading
         do {
-            conversations = try await model.api.privateMessageConversationsPage().messages
+            conversations = try await model.api.privateMessageConversations()
             phase = .loaded
         } catch is CancellationError {
             return
@@ -213,7 +200,7 @@ struct DesktopMessagesView: View {
     }
 }
 
-struct DesktopConversationPane: View {
+private struct DesktopConversationPane: View {
     @Environment(DesktopAppModel.self) private var model
     let contact: NeteaseMessageContact
     @State private var messages: [NeteasePrivateMessage] = []
@@ -225,9 +212,6 @@ struct DesktopConversationPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                model.ui.navigate(to: .profile(AccountProfile(userID: contact.id, nickname: contact.displayName, avatarURLString: contact.avatarURLString)))
-            } label: {
             HStack(spacing: 10) {
                 DesktopArtworkView(url: contact.artworkURL, cornerRadius: 999)
                     .frame(width: 38, height: 38)
@@ -245,8 +229,7 @@ struct DesktopConversationPane: View {
                 Spacer()
             }
             .padding(.horizontal, 18)
-            .frame(height: 54)
-            }.buttonStyle(.plain).disabled(contact.id <= 0)
+            .frame(height: 64)
 
             Divider()
 

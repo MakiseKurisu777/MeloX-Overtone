@@ -4,6 +4,7 @@ struct NowPlayingLyricSynchronizer: View {
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
 
+    @State private var lyricCursor = LyricPlaybackCursor()
     let lyrics: [LyricLine]
     @Binding var highlightedLyricID: LyricLine.ID?
 
@@ -14,6 +15,7 @@ struct NowPlayingLyricSynchronizer: View {
             .onChange(of: player.progress, initial: true) {
                 synchronizeImmediately()
             }
+            .onChange(of: lyrics) { synchronizeImmediately() }
             .task(id: synchronizationTrigger) {
                 await synchronizeAtLyricTransitions()
             }
@@ -21,24 +23,22 @@ struct NowPlayingLyricSynchronizer: View {
 
     private var synchronizationTrigger: LyricSynchronizationTrigger {
         let advanceTime = settings.effectiveLyricsAdvanceTime(
-            for: lyrics
+            hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics)
         )
         return LyricSynchronizationTrigger(
             songID: player.currentSong?.id,
             seekRevision: player.seekRevision,
             isPlaying: player.isPlaying,
             advanceTime: advanceTime,
-            lyricCount: lyrics.count,
-            firstLyricID: lyrics.first?.id,
-            lastLyricID: lyrics.last?.id
+            lines: lyrics
         )
     }
 
     private func synchronizeImmediately() {
         let advanceTime = settings.effectiveLyricsAdvanceTime(
-            for: lyrics
+            hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics)
         )
-        let position = LyricPlaybackTimeline.position(
+        let position = lyricCursor.position(
             at: player.estimatedProgress() + advanceTime,
             in: lyrics
         )
@@ -48,12 +48,12 @@ struct NowPlayingLyricSynchronizer: View {
     private func synchronizeAtLyricTransitions() async {
         let synchronizedLyrics = lyrics
         let advanceTime = settings.effectiveLyricsAdvanceTime(
-            for: synchronizedLyrics
+            hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: synchronizedLyrics)
         )
 
         while !Task.isCancelled {
             let adjustedProgress = player.estimatedProgress() + advanceTime
-            let position = LyricPlaybackTimeline.position(
+            let position = lyricCursor.position(
                 at: adjustedProgress,
                 in: synchronizedLyrics
             )
@@ -85,12 +85,10 @@ struct NowPlayingLyricSynchronizer: View {
     }
 }
 
-private struct LyricSynchronizationTrigger: Hashable {
+private struct LyricSynchronizationTrigger: Equatable {
     let songID: Int?
     let seekRevision: Int
     let isPlaying: Bool
     let advanceTime: TimeInterval
-    let lyricCount: Int
-    let firstLyricID: LyricLine.ID?
-    let lastLyricID: LyricLine.ID?
+    let lines: [LyricLine]
 }

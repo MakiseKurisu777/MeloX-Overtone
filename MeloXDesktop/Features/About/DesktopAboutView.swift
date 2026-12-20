@@ -9,7 +9,7 @@ struct DesktopAboutView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 40) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image("MeloXLogo")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 176, height: 176)

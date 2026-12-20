@@ -39,7 +39,7 @@ struct InboxActivityView: View {
         let feed = category == .comments ? selection : category
         InboxActivityList(feed: feed, userID: userID, onLoaded: onLoaded)
             .id(feed)
-            .safeAreaBar(edge: .top, spacing: 0) {
+            .adaptiveTopBar {
                 if category == .comments {
                     Picker("ui.messages.interactions", selection: $selection) {
                         Text(InboxFeed.comments.title).tag(InboxFeed.comments)

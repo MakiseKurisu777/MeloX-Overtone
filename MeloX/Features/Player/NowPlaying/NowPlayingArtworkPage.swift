@@ -131,15 +131,15 @@ struct NowPlayingArtworkPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
                             PlayerMarquee(text: song.name)
-                                .font(.title3.weight(.semibold))
+                                .font(.system(.title3, design: .default, weight: .semibold))
+                                .foregroundStyle(.white)
 
-                            HeartModeNowPlayingBadge().fixedSize()
                             ListenTogetherNowPlayingBadge().fixedSize()
                         }
 
                         NowPlayingArtistLink(song: song)
-                            .font(.title3)
-                            .foregroundStyle(.white.opacity(0.64))
+                            .font(UIDevice.current.userInterfaceIdiom == .phone ? .body.weight(.medium) : .title3)
+                            .foregroundStyle(.white.opacity(UIDevice.current.userInterfaceIdiom == .phone ? 0.76 : 0.64))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -379,15 +379,15 @@ final class AutoMixPlaybackCoordinator {
             self.onTransitionCompleted?(context)
         }
         engine.onAutoMixPreparationFailed = {
-            [weak self] identifier, error in
+            [weak self] identifier, _ in
             self?.handlePreparationFailure(
-                incomingSongID: identifier, error: error
+                incomingSongID: identifier
             )
         }
     }
 
     private func handlePreparationFailure(
-        incomingSongID: Int, error: Error
+        incomingSongID: Int
     ) {
         guard let context = preparedContext,
               context.incomingSong.id
@@ -397,12 +397,6 @@ final class AutoMixPlaybackCoordinator {
         preparedContext = nil
         transitionHasBegun = false
         guard context.sourceIsDownloaded else {
-            return
-        }
-        if let failure = error as? AutoMixPreparationError,
-           case .itemFailed(let underlying) = failure,
-           let playbackError = underlying as? AudioPlaybackError,
-           case .outputFailed = playbackError {
             return
         }
         downloads.discardInvalidDownload(

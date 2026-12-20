@@ -117,7 +117,7 @@ final class NeteaseDirectClient {
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(referer, forHTTPHeaderField: "Referer")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await fetch(request)
         return try await decode(data: data, response: response)
     }
 
@@ -184,6 +184,26 @@ final class NeteaseDirectClient {
         }
     }
 
+    // Stale connections can fail on resume. Replay only known reads, never mutations.
+    private func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch let error as URLError where error.code == .networkConnectionLost {
+            let path = request.url?.path.split(separator: "/").dropFirst().joined(separator: "/") ?? ""
+            let reads: Set<String> = [
+                "homepage/block/page", "toplist", "v3/song/detail", "song/enhance/player/url/v1",
+                "song/lyric/v1", "song/lyric", "w/nuser/account/get", "nuser/account/get",
+                "v6/playlist/detail", "album/sublist", "album/detail/dynamic", "artist/sublist",
+                "play-record/album/list", "play-record/playlist/list", "play-record/song/list",
+                "song/like/get", "user/playlist"
+            ]
+            guard request.httpMethod == "GET" || reads.contains(path) else { throw error }
+            try await Task.sleep(for: .milliseconds(450))
+            try Task.checkCancellation()
+            return try await session.data(for: request)
+        }
+    }
+
     private func send<Response: Decodable>(
         url: URL,
         form: [String: String],
@@ -208,7 +228,7 @@ final class NeteaseDirectClient {
         )
         request.httpBody = Self.formEncodedData(form)
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await fetch(request)
         let value: Response = try await decode(data: data, response: response, decodeBody: decodeBody)
         if let receiveCookies, let http = response as? HTTPURLResponse,
            http.url?.host == url.host, let headers = http.allHeaderFields as? [String: String] {

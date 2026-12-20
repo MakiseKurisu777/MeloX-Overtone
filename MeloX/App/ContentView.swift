@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 
 private struct LyricsLoadRequest: Equatable {
     let songID: Int?
@@ -11,6 +12,7 @@ private enum ContentSheet: String, Identifiable {
     case settings
     case login
     case songRecognition
+    case downloads
 
     var id: String { rawValue }
 }
@@ -24,6 +26,7 @@ private struct HeartModeLaunchReadiness: Equatable {
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var library
@@ -39,7 +42,10 @@ struct ContentView: View {
         }
     )
     @State private var presentedSheet: ContentSheet?
+    @State private var pendingActivityPlayback = false
+    @State private var pendingPlayerPage: NowPlayingPage?
     @State private var playerPresentation: PlayerPresentation?
+    @AppStorage("claria.widgetSharing") private var widgetSharing = true
     @State private var neteaseSharePresentation: NeteaseSharePresentation?
     @State private var nowPlayingSharePresentation: NeteaseSharePresentation?
     @State private var pendingMusicRoute: MusicRoute?
@@ -47,13 +53,64 @@ struct ContentView: View {
     @State private var hasRestoredPlayback = false
     @State private var hasHandledHeartModeLaunch = false
     @State private var heartModeLaunchErrorMessage: String?
-    @Namespace private var playerTransitionNamespace
     @Namespace private var musicNavigationNamespace
+    #if CLARIA_PAD18
+    @State private var pad18SidebarSelection: Pad18SidebarSelection = .item(.home)
+    @State private var pad18SidebarVisible = false
+    @State private var pad18SidebarEditing = false
+    @State private var padRootWidth: CGFloat = 0
+    @AppStorage("library.order.v1") private var padOrder = ""
+    @AppStorage("library.hidden.v1") private var padHidden = ""
+    private var padLibraryItems: [Pad18SidebarItem] {
+        let order = padOrder.split(separator: ",").compactMap { Pad18SidebarItem(rawValue: String($0)) }
+        let hidden = Set(padHidden.split(separator: ",").map(String.init))
+        let defaults = Pad18SidebarItem.libraryItems
+        var seen = Set<Pad18SidebarItem>()
+        return (order + defaults).filter {
+            defaults.contains($0) && !hidden.contains($0.rawValue) && seen.insert($0).inserted
+        }
+    }
+    @State private var pad18CreatePlaylist = false
+    @State private var pad18Paths: [Pad18SidebarSelection: NavigationPath] = [:]
+    @AppStorage("claria.pad18.tabCustomization") private var pad18Customization = TabViewCustomization()
 
-    private let playerTransitionID = "now-playing"
+    private var pad18SidebarPlaylistEntries: [Pad18SidebarPlaylistEntry] {
+        guard pad18SidebarVisible, library.isLoggedIn else { return [] }
+        var entries: [Pad18SidebarPlaylistEntry] = []
+        var seen = Set<Int>()
+        if let liked = library.likedPlaylist {
+            entries.append(Pad18SidebarPlaylistEntry(playlist: liked, isLiked: true))
+            seen.insert(liked.id)
+        }
+        for playlist in library.favoritePlaylists
+        where !seen.contains(playlist.id) && playlist.id != library.likedPlaylistID {
+            entries.append(Pad18SidebarPlaylistEntry(playlist: playlist, isLiked: false))
+            seen.insert(playlist.id)
+        }
+        return entries
+    }
+
+    private var pad18EffectiveSidebarSelection: Pad18SidebarSelection {
+        if case .playlist(let id) = pad18SidebarSelection,
+           !pad18SidebarPlaylistEntries.contains(where: { $0.id == id }) {
+            return .item(.playlists)
+        }
+        return pad18SidebarSelection
+    }
+    #endif
+
 
     init(initialTab: AppTab = .home) {
         _selectedTab = State(initialValue: initialTab)
+        #if CLARIA_PAD18
+        let initialItem: Pad18SidebarItem = switch initialTab {
+        case .home: .home
+        case .explore: .radio
+        case .search: .search
+        case .library: .recent
+        }
+        _pad18SidebarSelection = State(initialValue: .item(initialItem))
+        #endif
         #if DEBUG && targetEnvironment(simulator)
         if MeloXDesignPreview.isEnabled,
            let pageName = ProcessInfo.processInfo.environment["MELOX_UI_PAGE"],
@@ -64,7 +121,19 @@ struct ContentView: View {
     }
 
     var body: some View {
+        #if CLARIA_PAD18
+        let _ = PadMonitor.count("root")
+        #endif
         playerAwareTabView
+            #if CLARIA_PAD18
+            .onAppear { PadMonitor.shared.start() }
+            .onChange(of: pad18SidebarSelection, initial: true) { _, tab in
+                PadMonitor.shared.context(tab: pad18SidebarSelection.padMonitorName)
+            }
+            .onChange(of: player.isPlaying, initial: true) { _, playing in
+                PadMonitor.shared.context(play:playing)
+            }
+            #endif
             .environment(
                 \.openMusicRoute,
                 OpenMusicRouteAction(action: openMusicRoute)
@@ -79,46 +148,28 @@ struct ContentView: View {
                     isTabViewBottomAccessorySuppressed = $0
                 }
             )
+            // Use the system activity handoff even when a signer changes URL registration.
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in
+                pendingActivityPlayback = true
+                openActivityPlaybackIfReady()
+            }
+            .onOpenURL { url in
+                openWidgetLink(url)
+            }
             .opensMusicDeepLinks { route in
                 presentedSheet = nil
                 neteaseSharePresentation = nil
                 nowPlayingSharePresentation = nil
                 openMusicRoute(route)
             }
-            .fullScreenCover(
-                item: $playerPresentation,
-                onDismiss: finishPendingSongNavigation
-            ) { destination in
-                switch destination {
-                case .nowPlaying(let initialPage):
-                    NowPlayingView(initialPage: initialPage)
-                        .environment(
-                            \.openMusicRoute,
-                            OpenMusicRouteAction(action: openMusicRoute)
-                        )
-                        .environment(
-                            \.openNeteaseShare,
-                            OpenNeteaseShareAction { presentation in
-                                presentNeteaseShare(
-                                    presentation,
-                                    fromNowPlaying: true
-                                )
-                            }
-                        )
-                        .sheet(item: $nowPlayingSharePresentation) {
-                            presentation in
-                            NeteaseShareSheet(presentation: presentation)
-                        }
-                        .presentationBackground(.clear)
-                        .presentationContentInteraction(.resizes)
-                        .navigationTransition(
-                            .zoom(
-                                sourceID: playerTransitionID,
-                                in: playerTransitionNamespace
-                            )
-                        )
+            .modifier(
+                NowPlayingCoverAdapter(
+                    presentation: $playerPresentation,
+                    onDismiss: finishPendingSongNavigation
+                ) { destination in
+                    nowPlayingCoverContent(destination)
                 }
-            }
+            )
             .sheet(item: $neteaseSharePresentation) { presentation in
                 NeteaseShareSheet(presentation: presentation)
             }
@@ -132,6 +183,14 @@ struct ContentView: View {
                             )
                     case .login:
                         NeteaseLoginView()
+                    case .downloads:
+                        DownloadsView()
+                            .musicDestinations(in: musicNavigationNamespace)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("关闭", systemImage: "xmark") { presentedSheet = nil }
+                                }
+                            }
                     case .songRecognition:
                         SongRecognitionView()
                             .toolbar {
@@ -146,14 +205,36 @@ struct ContentView: View {
                     }
                 }
                 .presentationDetents([.large])
-                .presentationDragIndicator(destination == .settings ? .visible : .hidden)
-                .presentationCornerRadius(destination == .settings ? nil : 32)
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(32)
+            }
+            .task(id: widgetSharing) {
+                guard widgetSharing else { ClariaWidgetPublisher.shared.clear(); return }
+                downloads.refreshDownloadActivity()
+                await ClariaWidgetPublisher.shared.observe(player)
+            }
+            .onChange(of: downloads.downloads.count) {
+                if !downloads.hasActiveDownloads { downloads.refreshDownloadActivity() }
+            }
+            .onChange(of: settings.cookie) {
+                ClariaWidgetPublisher.shared.clear()
             }
             .task {
                 await player.restore()
                 guard !Task.isCancelled else { return }
                 hasRestoredPlayback = true
+                openActivityPlaybackIfReady()
             }
+            #if DEBUG && targetEnvironment(simulator)
+            .task {
+                guard MeloXDesignPreview.isEnabled,
+                      ProcessInfo.processInfo.environment["MELOX_UI_AUTO_OPEN"] == "1",
+                      playerPresentation == nil else { return }
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled, player.currentSong != nil else { return }
+                presentPlayer()
+            }
+            #endif
             .task(
                 id: HeartModeLaunchReadiness(
                     hasRestoredPlayback: hasRestoredPlayback,
@@ -192,6 +273,8 @@ struct ContentView: View {
                 player.refreshLyricsNotification()
                 guard phase == .active else { return }
                 player.refreshLyricsLiveActivity()
+                downloads.refreshDownloadActivity()
+                ClariaWidgetPublisher.shared.refresh(player)
             }
             .onChange(of: floatingLyrics.restorationRequestID) {
                 guard floatingLyrics.restorationRequestID > 0,
@@ -335,33 +418,321 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var playerAwareTabView: some View {
-        let showsPlayer = player.currentSong != nil && !isTabViewBottomAccessorySuppressed
-        if #available(iOS 26.1, *) {
-            tabs.tabViewBottomAccessory(isEnabled: showsPlayer) { miniPlayer }
-        } else {
-            tabs.tabViewBottomAccessory {
-                if showsPlayer { miniPlayer }
+    private func nowPlayingCoverContent(
+        _ destination: PlayerPresentation
+    ) -> some View {
+        switch destination {
+        case .nowPlaying(let initialPage):
+            Group {
+                #if CLARIA_PAD18
+                if Pad18Build.isEnabled {
+                    Pad18NowPlayingRoot(initialPage: initialPage)
+                } else {
+                    NowPlayingView(initialPage: initialPage)
+                }
+                #else
+                NowPlayingView(initialPage: initialPage)
+                #endif
             }
+            .environment(
+                \.openMusicRoute,
+                OpenMusicRouteAction(action: openMusicRoute)
+            )
+            .environment(
+                \.openNeteaseShare,
+                OpenNeteaseShareAction { presentation in
+                    presentNeteaseShare(
+                        presentation,
+                        fromNowPlaying: true
+                    )
+                }
+            )
+            .sheet(item: $nowPlayingSharePresentation) {
+                presentation in
+                NeteaseShareSheet(presentation: presentation)
+            }
+            .presentationBackground(.clear)
         }
     }
 
     @ViewBuilder
-    private var miniPlayer: some View {
-        if usesTabletNavigation {
-            TabletMiniPlayerView(
-                artworkTransitionID: playerTransitionID,
-                artworkTransitionNamespace: playerTransitionNamespace,
-                onExpand: presentPlayer
-            )
+    private var playerAwareTabView: some View {
+        #if CLARIA_PAD18
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            pad18SidebarShell
         } else {
-            MiniPlayerView(
-                artworkTransitionID: playerTransitionID,
-                artworkTransitionNamespace: playerTransitionNamespace
-            ) {
-                presentPlayer()
+            standardPlayerAwareTabView
+        }
+        #else
+        standardPlayerAwareTabView
+        #endif
+    }
+
+    @ViewBuilder
+    private var standardPlayerAwareTabView: some View {
+        let showsPlayer = player.currentSong != nil && !isTabViewBottomAccessorySuppressed
+        if #available(iOS 26.1, *) {
+            tabs.tabViewBottomAccessory(isEnabled: showsPlayer) {
+                miniPlayer
+            }
+        } else if #available(iOS 26, *) {
+            tabs.tabViewBottomAccessory {
+                if showsPlayer {
+                    miniPlayer
+                }
+            }
+        } else {
+            tabs
+        }
+    }
+
+    #if CLARIA_PAD18
+    // One system tab identity per destination. UIKit owns the sidebar, tab strip,
+    // selection indicator and size-class transitions. Each tab retains its stack.
+private var pad18SidebarShell: some View {
+        TabView(selection: Binding(
+            get: { pad18EffectiveSidebarSelection },
+            set: { item in
+                guard item != pad18SidebarSelection else { return }
+                withAnimation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                    pad18SidebarSelection = item
+                }
+            }
+        )) {
+            pad18Tab(.home)
+            pad18Tab(.radio)
+            pad18Tab(.search)
+            TabSection("资料库") {
+                ForEach(padLibraryItems) { item in
+                    pad18Tab(item)
+                }
+            }
+            .customizationID("claria.library")
+            .sectionActions {
+                Button("编辑资料库", systemImage: "slider.horizontal.3") { pad18SidebarEditing = true }
+            }
+            TabSection("播放列表") {
+                pad18Tab(.playlists)
+                ForEach(pad18SidebarPlaylistEntries) { entry in
+                    pad18PlaylistTab(entry)
+                }
+            }
+            .customizationID("claria.playlists.section")
+            .sectionActions {
+                Button("新建播放列表", systemImage: "plus.square.fill") {
+                    if library.isLoggedIn { pad18CreatePlaylist = true } else { presentedSheet = .login }
+                }
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tabViewCustomization($pad18Customization)
+        .tabViewSidebarHeader {
+            if padLibraryItems.isEmpty {
+                Button("恢复资料库项目", systemImage: "slider.horizontal.3") { pad18SidebarEditing = true }
+            }
+        }
+        .environment(\.pad18RootWidth, padRootWidth)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { padRootWidth = $0 }
+        .background {
+            Pad18SidebarVisibilityObserver(isSidebarVisible: $pad18SidebarVisible)
+        }
+        .onChange(of: padLibraryItems, initial: true) { _, items in
+            if case .item(let item) = pad18SidebarSelection,
+               Pad18SidebarItem.libraryItems.contains(item),
+               !items.contains(item) { pad18SidebarSelection = .item(.home) }
+        }
+        .onChange(of: pad18SidebarPlaylistEntries.map(\.id), initial: true) { _, ids in
+            if case .playlist(let id) = pad18SidebarSelection,
+               !ids.contains(id) {
+                pad18SidebarSelection = .item(.playlists)
+            }
+        }
+        .overlayPreferenceValue(PadDetailFrameKey.self) { frames in
+            if player.currentSong != nil && !isTabViewBottomAccessorySuppressed {
+                GeometryReader { proxy in
+                    let bounds = frames[pad18EffectiveSidebarSelection]
+                        ?? CGRect(origin: .zero, size: proxy.size)
+                    pad18FloatingTabletMiniPlayer
+                        .frame(width: max(1, bounds.width))
+                        .position(x: bounds.midX, y: proxy.size.height - 34)
+                        .accessibilityIdentifier("pad18-shared-mini")
+                }
+            }
+        }
+        .coordinateSpace(name: "pad18-shell")
+        .environment(\.musicUsesSidebar, usesTabletNavigation)
+        .sheet(isPresented: $pad18CreatePlaylist) {
+            PlaylistCreationSheet { name, isPrivate in
+                try await library.createPlaylist(name: name, isPrivate: isPrivate)
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $pad18SidebarEditing) {
+            NavigationStack {
+                LibraryLayoutSettingsView()
+                    .navigationTitle("编辑")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { pad18SidebarEditing = false }
+                        }
+                    }
+            }
+        }
+    }
+
+    private func pad18Tab(_ item: Pad18SidebarItem) -> some TabContent<Pad18SidebarSelection> {
+        let selection = Pad18SidebarSelection.item(item)
+        return Tab(value: selection, role: item == .search ? .search : nil) {
+            MusicTabScope { namespace in
+                GeometryReader { detail in
+                    NavigationStack(path: Binding(
+                        get: { pad18Paths[selection] ?? NavigationPath() },
+                        set: { pad18Paths[selection] = $0 }
+                    )) {
+                        pad18Root(item)
+                            .musicDestinations(in: namespace)
+                            .navigationDestination(for: AccountRoute.self) { route in
+                                pad18AccountDestination(route)
+                            }
+                    }
+                    .environment(\.pad18DetailWidth, detail.size.width)
+                    .environment(\.pad18DetailSize, detail.size)
+                    .preference(key: PadDetailFrameKey.self,
+                                value: [selection: detail.frame(in: .named("pad18-shell"))])
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if player.currentSong != nil && !isTabViewBottomAccessorySuppressed {
+                            Color.clear.frame(height: 76).allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(item.title, systemImage: item.symbol)
+        }
+        .customizationID("claria.tab." + item.rawValue)
+    }
+
+    private func pad18PlaylistTab(
+        _ entry: Pad18SidebarPlaylistEntry
+    ) -> some TabContent<Pad18SidebarSelection> {
+        let selection = Pad18SidebarSelection.playlist(entry.id)
+        return Tab(value: selection) {
+            MusicTabScope { namespace in
+                GeometryReader { detail in
+                    NavigationStack(path: Binding(
+                        get: { pad18Paths[selection] ?? NavigationPath() },
+                        set: { pad18Paths[selection] = $0 }
+                    )) {
+                        PlaylistDetailView(playlist: PlaylistRouteContext(entry.playlist))
+                            .musicDestinations(in: namespace)
+                            .navigationDestination(for: AccountRoute.self) { route in
+                                pad18AccountDestination(route)
+                            }
+                    }
+                    .environment(\.pad18DetailWidth, detail.size.width)
+                    .environment(\.pad18DetailSize, detail.size)
+                    .preference(key: PadDetailFrameKey.self,
+                                value: [selection: detail.frame(in: .named("pad18-shell"))])
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if player.currentSong != nil && !isTabViewBottomAccessorySuppressed {
+                            Color.clear.frame(height: 76).allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(entry.displayName, systemImage: entry.isLiked ? "heart.fill" : "music.note.list")
+        }
+        .customizationID("claria.playlist." + String(entry.id))
+    }
+
+    @ViewBuilder
+    private func pad18Root(_ item: Pad18SidebarItem) -> some View {
+        switch item {
+        case .home: tabRoot(for: .home)
+        case .radio:
+            ExploreView(showsNavigationTitle: false)
+                .navigationTitle("广播")
+                .navigationBarTitleDisplayMode(.large)
+        case .search:
+            SearchView(focusRequestToken: pad18SidebarSelection == .item(.search) ? searchFocusRequestToken : 0)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { recognitionButton }
+                }
+        case .recent: Pad18RecentAddedView()
+        case .artists: LibraryCategoryView(section: .artists)
+        case .albums: LibraryCategoryView(section: .albums)
+        case .songs: LibraryCategoryView(section: .songs)
+        case .downloads: LibraryCategoryView(section: .downloads)
+        case .localMusic: LibraryCategoryView(section: .localMusic)
+        case .cloud: LibraryCategoryView(section: .cloud)
+        case .playlists: LibraryCategoryView(section: .playlists)
+        }
+    }
+
+    @ViewBuilder
+    private func pad18AccountDestination(_ route: AccountRoute) -> some View {
+        switch route {
+        case .home:
+            accountHome
+                .visibleDetailNavigationBar()
+        case .privateMessages:
+            NeteasePrivateMessagesView()
+                .visibleDetailNavigationBar()
+        }
+    }
+
+    #endif
+
+    @ViewBuilder
+    private func tabContent(for tab: AppTab, namespace: Namespace.ID) -> some View {
+        if #available(iOS 26, *) {
+            tabNavigationStack(for: tab, namespace: namespace)
+        } else {
+            // Keep the inset inside the tab so it respects both the bottom
+            // tab bar on iPhone and the sidebar's account button on iPad.
+            tabNavigationStack(for: tab, namespace: namespace)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if selectedTab == tab, player.currentSong != nil, !isTabViewBottomAccessorySuppressed {
+                        if usesTabletNavigation {
+                            pad18FloatingTabletMiniPlayer
+                        } else {
+                            miniPlayer
+                                .background(.regularMaterial)
+                                .overlay(alignment: .top) { Divider() }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var pad18FloatingTabletMiniPlayer: some View {
+        miniPlayer
+            .frame(maxWidth: 818)
+            .frame(height: 64)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(uiColor: .systemBackground))
+                    .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
+            }
+            .padding(.horizontal, usesTabletNavigation ? 28 : 12)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var miniPlayer: some View {
+        Group {
+            if usesTabletNavigation {
+                TabletMiniPlayerView(
+                    onExpand: presentPlayer
+                )
+            } else {
+                MiniPlayerView(onExpand: { presentPlayer() })
+            }
+        }
+        .modifier(NowPlayingMiniPlayerFrameRecorder())
     }
 
     private var usesTabletNavigation: Bool {
@@ -369,12 +740,32 @@ struct ContentView: View {
             && horizontalSizeClass == .regular
     }
 
+    private func selectTab(_ tab: AppTab) {
+        if tab != selectedTab {
+            if !accessibilityReduceMotion {
+                let order = usesTabletNavigation ? [.search] + AppTab.allCases.filter { $0 != .search } : AppTab.allCases
+                NativeTabPush.push(forward: (order.firstIndex(of: tab) ?? 0) > (order.firstIndex(of: selectedTab) ?? 0))
+            }
+            selectedTab = tab
+        }
+        guard tab == .search else { return }
+        if navigationPaths[.search]?.isEmpty == false {
+            navigationPaths[.search] = NavigationPath()
+        }
+        if UIDevice.current.userInterfaceIdiom == .pad { searchFocusRequestToken += 1 }
+    }
+
     private var tabs: some View {
         let visibleTabs = usesTabletNavigation ? [.search] + AppTab.allCases.filter { $0 != .search } : AppTab.allCases
-        return TabView(selection: $selectedTab) {
+        return TabView(selection: Binding(
+            get: { selectedTab },
+            set: { selectTab($0) }
+        )) {
             ForEach(visibleTabs) { tab in
-                Tab(value: tab, role: tab == .search && !usesTabletNavigation ? .search : nil) {
-                    tabNavigationStack(for: tab)
+                Tab(value: tab, role: tab == .search && UIDevice.current.userInterfaceIdiom == .pad ? .search : nil) {
+                    MusicTabScope { namespace in
+                        tabContent(for: tab, namespace: namespace)
+                    }
                 } label: {
                     Label {
                         Text(tab.title)
@@ -404,14 +795,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .background {
-            TabBarTapObserver(visibleTabs: visibleTabs, selectedTab: selectedTab) { tab in
-                guard tab == .search else { return }
-                navigationPaths[.search] = NavigationPath()
-                searchFocusRequestToken += 1
-            }
-        }
-        .tabBarMinimizeBehavior(usesTabletNavigation ? .never : .onScrollDown)
+        .adaptiveTabMinimization(disabled: usesTabletNavigation)
         .environment(\.musicUsesSidebar, usesTabletNavigation)
         .environment(\.musicNavigationNamespace, musicNavigationNamespace)
     }
@@ -430,27 +814,21 @@ struct ContentView: View {
         return Image(systemName: tab.systemImage)
     }
 
-    private func tabNavigationStack(for tab: AppTab) -> some View {
+    private func tabNavigationStack(for tab: AppTab, namespace: Namespace.ID) -> some View {
         NavigationStack(path: navigationPathBinding(for: tab)) {
-            let root = tabRoot(for: tab).toolbarTitleDisplayMode(.inlineLarge)
-            Group {
-                if tab == .search {
-                    root
-                } else {
-                    root.modifier(TabRootNavigationBar())
+            tabRoot(for: tab)
+                .toolbarTitleDisplayMode(.inlineLarge)
+                .musicDestinations(in: namespace)
+                .navigationDestination(for: AccountRoute.self) { route in
+                    switch route {
+                    case .home:
+                        accountHome
+                            .visibleDetailNavigationBar()
+                    case .privateMessages:
+                        NeteasePrivateMessagesView()
+                            .visibleDetailNavigationBar()
+                    }
                 }
-            }
-            .musicDestinations(in: musicNavigationNamespace)
-            .navigationDestination(for: AccountRoute.self) { route in
-                switch route {
-                case .home:
-                    accountHome
-                        .visibleDetailNavigationBar()
-                case .privateMessages:
-                    NeteasePrivateMessagesView()
-                        .visibleDetailNavigationBar()
-                }
-            }
         }
     }
 
@@ -461,8 +839,7 @@ struct ContentView: View {
                 initialProfile: profile,
                 initialDetail: library.accountDetail,
                 initialPlaylists: library.favoritePlaylists,
-                onOpenSettings: { presentedSheet = .settings },
-                onOpenSongRecognition: { presentedSheet = .songRecognition }
+                onOpenSettings: { presentedSheet = .settings }
             )
             .id(profile.id)
         } else {
@@ -496,15 +873,62 @@ struct ContentView: View {
         }
     }
 
+    private var recognitionButton: some View {
+        Button("听歌识曲", systemImage: "waveform") { presentedSheet = .songRecognition }
+            .accessibilityIdentifier("claria-recognition")
+    }
+
     private func openAccount() {
         navigate(to: AccountRoute.home)
+    }
+
+    private func openWidgetLink(_ url: URL) {
+        guard url.scheme == "claria-player" else { return }
+        switch url.host {
+        case "downloads", "recognize":
+            if url.host == "downloads" && !(AppFeatureAvailability.downloads && settings.isContentFeatureEnabled(.downloads)) { return }
+            pendingActivityPlayback = false
+            pendingPlayerPage = nil
+            let wasPlaying = playerPresentation != nil
+            playerPresentation = nil
+            Task { @MainActor in
+                if wasPlaying { try? await Task.sleep(for: .milliseconds(450)) }
+                presentedSheet = url.host == "downloads" ? .downloads : .songRecognition
+            }
+        case "queue", "now-playing", "lyrics":
+            pendingPlayerPage = url.host == "queue" ? .queue : url.host == "lyrics" ? .lyrics : .artwork
+            pendingActivityPlayback = true
+            openActivityPlaybackIfReady()
+        default: break
+        }
+    }
+
+    private func openActivityPlaybackIfReady() {
+        guard pendingActivityPlayback, hasRestoredPlayback || player.currentSong != nil else { return }
+        pendingActivityPlayback = false
+        let page = pendingPlayerPage
+        pendingPlayerPage = nil
+        guard player.currentSong != nil else { return }
+        presentedSheet = nil
+        neteaseSharePresentation = nil
+        nowPlayingSharePresentation = nil
+        if playerPresentation == nil { presentPlayer(page: page) }
+        else if let page {
+            playerPresentation = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                if player.currentSong != nil { presentPlayer(page: page) }
+            }
+        }
     }
 
     private func presentPlayer(page: NowPlayingPage? = nil) {
         if let page, settings.rememberNowPlayingPage {
             settings.rememberedNowPlayingPage = page.rawValue
         }
-        playerPresentation = .nowPlaying(initialPage: page ?? initialNowPlayingPage)
+        playerPresentation = .nowPlaying(
+            initialPage: page ?? initialNowPlayingPage
+        )
     }
 
     @ViewBuilder
@@ -514,28 +938,28 @@ struct ContentView: View {
             HomeRecommendedView()
                 .navigationTitle(tab.title)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: openAccount) {
-                            accountToolbarLabel
-                                .padding(4)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                                .contentShape(.circle)
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        recognitionButton
+                        ClariaInboxButton {
+                            if library.isLoggedIn { navigate(to: AccountRoute.privateMessages) }
+                            else { presentedSheet = .login }
                         }
-                        .offset(x: 10)
+                        Button(action: openAccount) {
+                            accountToolbarLabel.frame(width: 32, height: 32).clipShape(.circle)
+                        }
                         .accessibilityLabel(accountToolbarAccessibilityLabel)
                         .accessibilityIdentifier("navigation-account")
-                        .tint(.primary)
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
-        case .podcasts:
-            PodcastHomeView()
         case .explore:
             ExploreView()
         case .library:
             LibraryView()
         case .search:
-            SearchView(focusRequestToken: searchFocusRequestToken)
+            SearchView(focusRequestToken: selectedTab == .search ? searchFocusRequestToken : 0)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { recognitionButton }
+                }
         }
     }
 
@@ -588,8 +1012,23 @@ struct ContentView: View {
     }
 
     private var initialNowPlayingPage: NowPlayingPage {
-        guard settings.rememberNowPlayingPage else { return .artwork }
-        return NowPlayingPage(rawValue: settings.rememberedNowPlayingPage) ?? .artwork
+        #if CLARIA_PAD18
+        if Pad18Build.isEnabled {
+            if let song = player.currentSong, song.isPodcastProgram {
+                return .artwork
+            }
+            return .lyrics
+        }
+        #endif
+        guard settings.rememberNowPlayingPage,
+              let page = NowPlayingPage(rawValue: settings.rememberedNowPlayingPage),
+              page != .comments || canShowNowPlayingComments else { return .artwork }
+        return page
+    }
+
+    private var canShowNowPlayingComments: Bool {
+        guard let song = player.currentSong else { return false }
+        return !song.isPodcastProgram && song.id > 0
     }
 
     private func openMusicRoute(_ route: MusicRoute) {
@@ -630,6 +1069,12 @@ struct ContentView: View {
     }
 
     private func navigate(to route: some Hashable) {
+        #if CLARIA_PAD18
+        if Pad18Build.isEnabled {
+            pad18Paths[pad18EffectiveSidebarSelection, default: NavigationPath()].append(route)
+            return
+        }
+        #endif
         var path = navigationPaths[selectedTab] ?? NavigationPath()
         path.append(route)
         navigationPaths[selectedTab] = path
@@ -639,31 +1084,195 @@ struct ContentView: View {
 extension View {
     @ViewBuilder
     func visibleDetailNavigationBar() -> some View {
-        if #available(iOS 27, *) {
-            toolbarMinimizationBehavior(.never, for: .navigationBar)
-                .toolbarVisibility(.visible, for: .navigationBar)
-        } else {
-            toolbarVisibility(.visible, for: .navigationBar)
-        }
+        toolbarVisibility(.visible, for: .navigationBar)
     }
 }
 
-struct TabRootNavigationBar: ViewModifier {
-    @State private var atTop = true
+private struct ClariaInboxButton: View {
+    @Environment(NeteaseAPI.self) private var api
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.scenePhase) private var phase
+    @State private var unread = false
+    let open: () -> Void
 
-    func body(content: Content) -> some View {
-        if #available(iOS 27, *) {
-            content
-                .toolbarMinimizationBehavior(.onScrollDown, for: .navigationBar)
-                .toolbarMinimizationRestoration(.atScrollEdge, for: .navigationBar)
-        } else {
-            content
-                .onScrollGeometryChange(for: Bool.self) {
-                    $0.contentOffset.y + $0.contentInsets.top <= 0.5
-                } action: { _, value in
-                    atTop = value
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: "envelope")
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle().fill(.red).frame(width: 8, height: 8).offset(x: 3, y: -3)
+                    }
                 }
-                .toolbarVisibility(atTop ? .visible : .hidden, for: .navigationBar)
+        }
+        .accessibilityLabel(unread ? "私信，有未读消息" : "私信")
+        .task(id: phase == .active ? library.profile?.id : nil) {
+            guard phase == .active, let id = library.profile?.id else { unread = false; return }
+            let reminders = UserDefaults.standard.array(forKey: "inbox.reminders.\(id)") as? [Int] ?? []
+            let page = try? await api.privateMessageConversationsPage()
+            guard !Task.isCancelled, library.profile?.id == id else { return }
+            unread = !reminders.isEmpty || page?.messages.contains(where: { $0.unreadCount > 0 }) == true
         }
     }
 }
+
+// Keep duplicate album IDs in inactive tabs out of the current zoom transition.
+private struct MusicTabScope<Content: View>: View {
+    @Namespace private var namespace
+    let content: (Namespace.ID) -> Content
+
+    var body: some View {
+        content(namespace).environment(\.musicNavigationNamespace, namespace)
+    }
+}
+
+#if CLARIA_PAD18
+private enum Pad18SidebarSelection: Hashable {
+    case item(Pad18SidebarItem)
+    case playlist(Int)
+
+    var padMonitorName: String {
+        switch self {
+        case .item(let item): item.rawValue
+        case .playlist(let id): "playlist-\(id)"
+        }
+    }
+}
+
+private struct Pad18SidebarPlaylistEntry: Identifiable, Hashable {
+    let playlist: Playlist
+    let isLiked: Bool
+
+    var id: Int { playlist.id }
+
+    var displayName: String {
+        if isLiked {
+            return L10n.string("ui.library.playlists.favorite_songs")
+        }
+        return playlist.name.isEmpty ? "未命名播放列表" : playlist.name
+    }
+}
+
+private struct Pad18SidebarVisibilityObserver: UIViewRepresentable {
+    @Binding var isSidebarVisible: Bool
+
+    func makeUIView(context: Context) -> Pad18SidebarVisibilityView {
+        let view = Pad18SidebarVisibilityView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        updateBinding(for: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: Pad18SidebarVisibilityView, context: Context) {
+        updateBinding(for: uiView)
+        DispatchQueue.main.async { [weak uiView] in uiView?.refresh() }
+    }
+
+    private func updateBinding(for view: Pad18SidebarVisibilityView) {
+        view.onChange = { visible in
+            guard isSidebarVisible != visible else { return }
+            isSidebarVisible = visible
+        }
+    }
+}
+
+final class Pad18SidebarVisibilityView: UIView {
+    var onChange: ((Bool) -> Void)?
+    private var lastValue: Bool?
+    private var timer: Timer?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            startObserving()
+            refresh()
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        } else {
+            stopObserving()
+        }
+    }
+
+    deinit {
+        stopObserving()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        refresh()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        refresh()
+    }
+
+    private func startObserving() {
+        stopObserving()
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopObserving() {
+        timer?.invalidate()
+        timer = nil
+        lastValue = nil
+    }
+
+    func refresh() {
+        guard let tabBarController = findTabBarController() else { return }
+        guard #available(iOS 18.0, *) else { return }
+        let visible = !tabBarController.sidebar.isHidden
+        guard visible != lastValue else { return }
+        lastValue = visible
+        DispatchQueue.main.async { [weak self] in
+            self?.onChange?(visible)
+        }
+    }
+
+    private func findTabBarController() -> UITabBarController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let controller = current as? UIViewController,
+               let tabBarController = Self.tabBarController(from: controller) {
+                return tabBarController
+            }
+            responder = current.next
+        }
+        if let root = window?.rootViewController {
+            return Self.tabBarController(from: root)
+        }
+        return nil
+    }
+
+    private static func tabBarController(
+        from controller: UIViewController
+    ) -> UITabBarController? {
+        var candidate: UIViewController? = controller
+        while let current = candidate {
+            if let tabBarController = current as? UITabBarController {
+                return tabBarController
+            }
+            candidate = current.parent
+        }
+        for child in controller.children {
+            if let tabBarController = tabBarController(from: child) {
+                return tabBarController
+            }
+        }
+        return nil
+    }
+}
+
+private struct PadDetailFrameKey: PreferenceKey {
+    static let defaultValue: [Pad18SidebarSelection: CGRect] = [:]
+    static func reduce(
+        value: inout [Pad18SidebarSelection: CGRect],
+        nextValue: () -> [Pad18SidebarSelection: CGRect]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, newer in newer })
+    }
+}
+#endif

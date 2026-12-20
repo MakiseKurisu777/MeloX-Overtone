@@ -70,7 +70,7 @@ struct DesktopPlaybackControls: View {
                 )
                 .foregroundStyle(
                     model.player.isShuffled
-                        ? model.settings.accent.color
+                        ? .red
                         : tint.opacity(secondaryTintOpacity)
                 )
         }
@@ -154,7 +154,7 @@ struct DesktopPlaybackControls: View {
                 .foregroundStyle(
                     model.player.repeatMode == .off
                         ? tint.opacity(secondaryTintOpacity)
-                        : model.settings.accent.color
+                        : .red
                 )
         }
         .help(model.player.repeatMode.accessibilityTitle)
@@ -330,8 +330,7 @@ struct DesktopVolumeControl: View {
     }
 
     private var volumeSymbol: String {
-        if model.playbackVolume.volume > 0.001, let icon = model.playbackVolume.bluetoothSymbol { return icon }
-        return switch model.playbackVolume.volume {
+        switch model.playbackVolume.volume {
         case ...0.001: "speaker.slash.fill"
         case ..<0.35: "speaker.wave.1.fill"
         case ..<0.7: "speaker.wave.2.fill"

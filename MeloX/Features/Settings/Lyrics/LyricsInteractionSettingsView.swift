@@ -14,21 +14,18 @@ struct LyricsInteractionSettingsView: View {
                         : L10n.string("ui.settings.lyrics.interaction.double_tap_to_seek"),
                     isOn: $settings.lyricsTapToSeek
                 )
-                .id("ui.settings.lyrics.interaction.tap_to_seek")
 
                 if settings.lyricsStyle == .appleMusic {
                     Toggle(
                         "ui.settings.lyrics.interaction.long_press_share",
                         isOn: $settings.lyricsLongPressToShare
                     )
-                    .id("ui.settings.lyrics.interaction.long_press_share")
                 }
 
                 Toggle(
                     "ui.settings.lyrics.interaction.auto_follow",
                     isOn: $settings.lyricsAutoFollow
                 )
-                .id("ui.settings.lyrics.interaction.auto_follow")
 
                 if settings.lyricsAutoFollow {
                     valueSlider(
@@ -38,7 +35,6 @@ struct LyricsInteractionSettingsView: View {
                         step: 1,
                         valueText: L10n.format("ui.common.seconds", Int(settings.lyricsFollowDelay))
                     )
-                    .id("ui.settings.lyrics.interaction.follow_delay")
                 }
             } header: {
                 Text("ui.settings.lyrics.interaction.section.browse_seek")
@@ -55,7 +51,6 @@ struct LyricsInteractionSettingsView: View {
                     valueText:
                         L10n.format("ui.common.seconds_decimal", settings.lyricsAdvanceTime)
                 )
-                .id("ui.settings.lyrics.interaction.advance_time")
 
                 Toggle(
                     "ui.settings.lyrics.interaction.advance_word_by_word",
@@ -63,7 +58,6 @@ struct LyricsInteractionSettingsView: View {
                         $settings
                             .lyricsAdvanceTimeAppliesToWordByWord
                 )
-                .id("ui.settings.lyrics.interaction.advance_word_by_word")
             } header: {
                 Text("ui.settings.lyrics.interaction.section.sync")
             } footer: {
@@ -84,7 +78,6 @@ struct LyricsInteractionSettingsView: View {
                         valueText:
                             L10n.format("ui.common.seconds", Int(settings.appleMusicLyricsInterfaceAutoHideDelay))
                     )
-                    .id("ui.settings.lyrics.interaction.controls_auto_hide")
 
                     valueSlider(
                         title: L10n.string("ui.settings.lyrics.interaction.scroll_hide_threshold"),
@@ -98,7 +91,6 @@ struct LyricsInteractionSettingsView: View {
                         valueText:
                             L10n.format("ui.common.points", Int(settings.appleMusicLyricsScrollHideThreshold))
                     )
-                    .id("ui.settings.lyrics.interaction.scroll_hide_threshold")
                 } header: {
                     Text("ui.settings.lyrics.interaction.section.apple_music_interface")
                 } footer: {

@@ -7,7 +7,7 @@ struct DesktopLyricsAnimationSettingsView: View {
         @Bindable var settings = model.settings
         @Bindable var appleMusicLyrics = model.settings.appleMusicLyrics
 
-        Group {
+        ScrollView {
             Form {
                 Section("ui.settings.lyrics.animation.section.performance") {
                     Picker(
@@ -21,7 +21,7 @@ struct DesktopLyricsAnimationSettingsView: View {
                 }
 
                 if appleMusicLyrics.usesAppleMusic26Motion {
-                    Section {
+                    Section("ui.settings.lyrics.animation.section.apple_music_parameters") {
                         LabeledContent("ui.settings.lyrics.animation.forward_line_delay", value: L10n.format("ui.common.milliseconds", 50))
                         LabeledContent("ui.settings.lyrics.animation.reverse_line_delay", value: L10n.format("ui.common.milliseconds", 25))
                         LabeledContent("ui.desktop.lyrics.animation.first_two_lines", value: L10n.string("ui.desktop.lyrics.animation.start_together"))
@@ -29,17 +29,18 @@ struct DesktopLyricsAnimationSettingsView: View {
                         LabeledContent("ui.settings.lyrics.animation.precise_word_line", value: L10n.string("ui.settings.lyrics.animation.dynamic_line_interval"))
                         LabeledContent("ui.desktop.lyrics.animation.highlight_prestart", value: L10n.format("ui.common.milliseconds", 100))
                         LabeledContent("ui.desktop.lyrics.animation.focus_blur_transition", value: L10n.format("ui.common.milliseconds", 120))
-                    } header: {
-                        Text("ui.settings.lyrics.animation.section.apple_music_parameters")
-                    } footer: {
-                        SettingsNote("ui.settings.lyrics.animation.apple_music.footer")
+
+                        Text("ui.settings.lyrics.animation.apple_music.footer")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 } else {
                     customMovementSection(settings: settings)
                     customBounceSection(settings: settings)
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.columns)
+            .padding()
         }
         .scrollIndicators(.automatic)
     }

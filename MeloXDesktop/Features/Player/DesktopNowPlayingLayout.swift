@@ -88,11 +88,11 @@ struct DesktopNowPlayingLayout {
     }
 
     var playerWidth: CGFloat {
-        320 + heightProgress * 102
+        (320 + heightProgress * 102) * elementScale
     }
 
     var artworkSize: CGFloat {
-        214 + heightProgress * 94
+        (214 + heightProgress * 94) * elementScale
     }
 
     var artworkTopInset: CGFloat {

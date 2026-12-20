@@ -3,20 +3,18 @@ import Foundation
 /// Keeps the current keyword's categories in memory for the search session.
 struct SearchResultCache {
     private var keyword: String?
-    private var order: MusicSourceOrder?
     private var payloads: [SearchKind: SearchPayload] = [:]
 
-    mutating func value(for keyword: String, kind: SearchKind, order: MusicSourceOrder) -> SearchPayload? {
-        if self.keyword != keyword || self.order != order {
-            self.order = order
+    mutating func value(for keyword: String, kind: SearchKind) -> SearchPayload? {
+        if self.keyword != keyword {
             self.keyword = keyword
             payloads.removeAll(keepingCapacity: true)
         }
         return payloads[kind]
     }
 
-    mutating func insert(_ payload: SearchPayload, for keyword: String, kind: SearchKind, order: MusicSourceOrder) {
-        guard self.keyword == keyword, self.order == order else { return }
+    mutating func insert(_ payload: SearchPayload, for keyword: String, kind: SearchKind) {
+        guard self.keyword == keyword else { return }
         payloads[kind] = payload
     }
 

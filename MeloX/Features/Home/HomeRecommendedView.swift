@@ -12,7 +12,6 @@ struct HomeRecommendedView: View {
         HomeRecommendationSlot: HomeRecommendationFallback
     ] = [:]
     @State private var dailySongs: [Song] = []
-    @State private var newAlbums: [Album] = []
     @State private var charts: [Playlist] = []
     @State private var loadedPrimaryContext:
         HomeRecommendedPrimaryContext?
@@ -24,7 +23,17 @@ struct HomeRecommendedView: View {
     @State private var payloadVersion = 0
     @State private var activeAction: HomeQuickAction?
     @State private var actionErrorMessage: String?
+    #if CLARIA_PAD18
+    @Environment(\.pad18DetailWidth) private var contentWidth
+    #else
     @State private var contentWidth: CGFloat = 390
+    #endif
+
+    #if CLARIA_PAD18
+    @Environment(\.pad18RootWidth) private var rootWidth
+    @ScaledMetric(relativeTo: .body) private var minimumSongWidth: CGFloat = 284
+    private var shelf: MusicShelfLayout { MusicShelfLayout(containerWidth: contentWidth, rootWidth: rootWidth) }
+    #endif
 
     private var feed: HomeRecommendationFeed {
         #if DEBUG && targetEnvironment(simulator)
@@ -35,8 +44,7 @@ struct HomeRecommendedView: View {
         return HomeRecommendationFeed(
             blocks: payload?.blocks ?? [],
             fallbacks: fallbacks,
-            includesPodcasts:
-                settings.isContentFeatureEnabled(.podcasts)
+            includesPodcasts: false
         )
     }
 
@@ -48,13 +56,20 @@ struct HomeRecommendedView: View {
     }
 
     var body: some View {
+        #if CLARIA_PAD18
+        let _ = PadMonitor.count("home")
+        #endif
         content
+        #if CLARIA_PAD18
+        .environment(\.musicShelfLayout, shelf)
+        #else
         .environment(\.musicShelfLayout, MusicShelfLayout(containerWidth: contentWidth))
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width
         } action: { width in
             contentWidth = width
         }
+        #endif
         .task(
             id: HomeRecommendedLoadRequest(
                 reloadToken: reloadToken,
@@ -71,8 +86,6 @@ struct HomeRecommendedView: View {
                 accountID: library.profile?.id,
                 isLoggedIn: library.isLoggedIn,
                 musicArea: settings.musicArea,
-                podcastsEnabled:
-                    settings.isContentFeatureEnabled(.podcasts),
                 favoritePlaylistIDs:
                     library.favoritePlaylists.map(\.id),
                 likedSongID: library.favoriteSongs.first?.id
@@ -117,61 +130,197 @@ struct HomeRecommendedView: View {
         }
     }
 
+    #if CLARIA_PAD18
+    // Preserve the source title and queue together, even after filtering a duplicate group.
+    private func padSections(_ feed: HomeRecommendationFeed) -> [HomeRecommendationSection] {
+        var seen = Set<Int>()
+        var lists = Set<Int>()
+        var result: [HomeRecommendationSection] = []
+        for section in feed.sections {
+            let content: HomeRecommendationContent
+            switch section.content {
+            case .songs(let songs):
+                content = .songs(songs.filter { !$0.isPodcastProgram && seen.insert($0.id).inserted })
+            case .playlists(let albums):
+                content = .playlists(albums.filter { lists.insert($0.id).inserted })
+            case .podcastPrograms: continue
+            }
+            if !content.isEmpty { result.append(section.filtered(content)) }
+        }
+        return result
+    }
+
+    private var content: some View {
+        let feed = feed
+        let sections = padSections(feed)
+        let songs = sections.flatMap { section -> [Song] in
+            if case .songs(let values) = section.content { return values }
+            return []
+        }
+        let fallback = songs.isEmpty ? dailySongs.filter { !$0.isPodcastProgram } : []
+        let history = settings.homeSectionOrder.contains(.recentlyPlayed)
+            && settings.isContentFeatureEnabled(.listeningHistory) && !library.recentSongs.isEmpty
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                if !settings.homeQuickActionOrder.isEmpty {
+                    sectionContent(.quickActions, recommendations: [:], radar: feed.firstRadarPlaylist)
+                }
+                if sections.isEmpty && fallback.isEmpty && !history {
+                    initialState.frame(maxWidth: .infinity, minHeight: 180)
+                }
+                if !fallback.isEmpty { padSongs(fallback, title: "每日推荐") }
+                ForEach(sections) { section in
+                    if case .songs(let values) = section.content {
+                        padSongs(values, title: section.title)
+                    } else {
+                        HomeRecommendationSectionView(section: section)
+                    }
+                    if history && section.id == sections.first?.id {
+                        sectionContent(.recentlyPlayed, recommendations: [:], radar: nil)
+                    }
+                }
+                if history && sections.isEmpty {
+                    sectionContent(.recentlyPlayed, recommendations: [:], radar: nil)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .onScrollPhaseChange { before, after in
+            PadLog.event("home_scroll \(before) -> \(after)")
+        }
+        .onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 48) } action: { _, _ in
+            PadMonitor.count("scroll48")
+        }
+        .onChange(of: (songs + fallback).map(\.id), initial: true) { _, ids in
+            library.homeRecommendationIDs = Set(ids)
+        }
+        .refreshable { await load(refresh: true) }
+    }
+
+    private func padSongs(_ songs: [Song], title: String) -> some View {
+        let grid = shelf.grid
+        return PadSongPages(songs: songs, title: title, grid: grid, minimum: minimumSongWidth)
+    }
+
+    private struct PadSongPages: View {
+        let songs: [Song]
+        let title: String
+        let grid: Pad18Grid
+        let minimum: CGFloat
+        @Environment(PlayerStore.self) private var player
+        @State private var leadingSong: Int?
+
+        var body: some View {
+            let capacity = 3 * grid.songColumns(songs.count, minimum: minimum)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(.title2.bold()).padding(.horizontal, grid.margin)
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: grid.gap) {
+                        ForEach(Array(stride(from: 0, to: songs.count, by: capacity)), id: \.self) { start in
+                            let slice = songs[start..<min(start + capacity, songs.count)]
+                            let columns = grid.songColumns(slice.count, minimum: minimum)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: columns),
+                                      alignment: .leading, spacing: 12) {
+                                ForEach(slice) { song in
+                                    TrackRowView(song: song, showsArtwork: true) {
+                                        Task { await player.play(song, in: songs) }
+                                    }
+                                }
+                            }
+                            .frame(width: grid.available)
+                            .id(songs[start].id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .contentMargins(.horizontal, grid.margin, for: .scrollContent)
+                .scrollPosition(id: $leadingSong, anchor: .leading)
+                .onChange(of: capacity) { [leadingSong] _, newCapacity in
+                    guard let id = leadingSong, let index = songs.firstIndex(where: { $0.id == id }) else { return }
+                    self.leadingSong = songs[(index / newCapacity) * newCapacity].id
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+    }
+    #else
     private var content: some View {
         let feed = feed
         let recommendations = Dictionary(uniqueKeysWithValues: feed.sections.map { ($0.slot, $0) })
-        let visibleSections = settings.homeSectionOrder.filter { section in
-            switch section {
-            case .quickActions:
-                true
-            case .recentlyPlayed:
-                settings.isContentFeatureEnabled(.listeningHistory) && !library.recentSongs.isEmpty
-            case .newAlbums:
-                !newAlbums.isEmpty
-            case .recommendation(let slot):
-                hasRecommendationPayload && recommendations[slot] != nil
-            }
-        }
-
+        let groups = songGroups(in: recommendations)
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(visibleSections) { section in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if section != visibleSections.first {
-                            Spacer(minLength: 0)
-                                .frame(height: 32)
-                        }
-                        sectionContent(section, recommendations: recommendations, radar: feed.firstRadarPlaylist)
-                    }
+            LazyVStack(alignment: .leading, spacing: 26) {
+                sectionContent(.quickActions, recommendations: recommendations, radar: feed.firstRadarPlaylist)
+                if groups.isEmpty {
+                    initialState.frame(maxWidth: .infinity, minHeight: 180)
                 }
-
-                if !hasRecommendationPayload {
-                    initialState
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: 280
-                        )
-                        .padding(.horizontal)
-                } else if recommendations.isEmpty {
-                    ContentUnavailableView(
-                        "ui.home.no_personalized_recommendations",
-                        systemImage: "sparkles",
-                        description: Text(
-                            library.isLoggedIn
-                                ? L10n.string("ui.home.pull_to_refresh")
-                                : L10n.string("ui.home.login_for_personalized_content")
-                        )
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 280)
-                    .padding(.horizontal)
+                ForEach(groups.indices, id: \.self) { index in
+                    songShelf(groups[index], title: index == 0 ? "根据你喜爱的歌曲推荐" : "猜你喜欢")
+                }
+                ForEach(settings.homeSectionOrder) { section in
+                    if section == .recentlyPlayed && settings.isContentFeatureEnabled(.listeningHistory) && !library.recentSongs.isEmpty {
+                        sectionContent(section, recommendations: recommendations, radar: nil)
+                    }
                 }
             }
             .padding(.bottom, 28)
+        }
+        .onChange(of: groups.flatMap { $0.map(\.id) }, initial: true) { _, ids in
+            library.homeRecommendationIDs = Set(ids)
         }
         .refreshable {
             await load(refresh: true)
         }
     }
+
+    private func songGroups(in sections: [HomeRecommendationSlot: HomeRecommendationSection]) -> [[Song]] {
+        var seen = Set<Int>()
+        var result: [[Song]] = []
+        let slots: [HomeRecommendationSlot] = [.likedSongRecommendations, .tailoredRecommendation,
+                                               .likedSongRoaming, .regionalHits, .recentlyTrending]
+        for slot in slots {
+            guard case .songs(let songs)? = sections[slot]?.content else { continue }
+            let unique = songs.filter { !$0.isPodcastProgram && seen.insert($0.id).inserted }
+            if !unique.isEmpty { result.append(unique) }
+            if result.count == 2 { break }
+        }
+        if result.count < 2 {
+            let extra = dailySongs.filter { seen.insert($0.id).inserted }
+            if !extra.isEmpty { result.append(extra) }
+        }
+        return result
+    }
+
+    private func songShelf(_ songs: [Song], title: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.title3.bold()).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(0..<((songs.count + 2) / 3), id: \.self) { page in
+                        VStack(spacing: 12) {
+                            ForEach(songs.dropFirst(page * 3).prefix(3)) { song in
+                                Button {
+                                    Task { await player.play(song, in: songs) }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        TrackRowView(song: song, showsArtwork: true)
+                                        Image(systemName: "play.fill").font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    .frame(minHeight: 46).contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .frame(width: min(420, contentWidth * 0.86))
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+        }
+    }
+
+    #endif
 
     @ViewBuilder
     private func sectionContent(
@@ -200,15 +349,6 @@ struct HomeRecommendedView: View {
                     .buttonStyle(.plain)
                 }
             }
-        case .newAlbums:
-            HomeAlbumSection(albums: newAlbums)
-                .task(id: newAlbums.first?.id) {
-                    guard settings.automaticallyCachesPageContent, !api.isCellularData else { return }
-                    for album in newAlbums.prefix(2) {
-                        guard !Task.isCancelled, settings.automaticallyCachesPageContent else { return }
-                        _ = try? await api.album(id: album.id)
-                    }
-                }
         case .recommendation(let slot):
             if let recommendation = recommendations[slot] {
                 HomeRecommendationSectionView(section: recommendation)
@@ -289,7 +429,7 @@ struct HomeRecommendedView: View {
         guard !songs.isEmpty else {
             throw HomePlaybackActionError.noRecommendations
         }
-        await player.startPrivateRoaming(with: songs)
+        await player.playAll(songs)
     }
 
     private func startSimilarSongs() async throws {
@@ -311,7 +451,6 @@ struct HomeRecommendedView: View {
         #if DEBUG && targetEnvironment(simulator)
         if MeloXDesignPreview.isEnabled {
             dailySongs = MeloXDesignPreview.songs
-            newAlbums = dailySongs.compactMap(\.album)
             hotSongsChart = MeloXDesignPreview.toplist
             return
         }
@@ -329,7 +468,6 @@ struct HomeRecommendedView: View {
                 payload = nil
                 charts = []
                 dailySongs = []
-                newAlbums = []
                 fallbacks = [:]
                 hotSongsChart = nil
                 loadedPrimaryContext = nil
@@ -342,7 +480,6 @@ struct HomeRecommendedView: View {
                     payload = snapshot.payload
                     charts = snapshot.charts
                     dailySongs = snapshot.dailySongs ?? []
-                    newAlbums = snapshot.newAlbums ?? []
                     fallbacks = snapshot.fallbacks
                     hotSongsChart = Self.hotSongsChart(in: charts)
                     phase = .loaded
@@ -404,20 +541,18 @@ struct HomeRecommendedView: View {
                 phase = .failed(error.localizedDescription)
             } else {
                 phase = .loaded
-                actionErrorMessage = error.localizedDescription
+                if refresh || (error as? URLError)?.code != .networkConnectionLost {
+                    actionErrorMessage = error.localizedDescription
+                }
             }
         }
     }
 
     private func loadFeaturedContent(for context: HomeRecommendedPrimaryContext) async {
-        async let albums = try? api.newAlbums(limit: 12)
-        async let songs = library.isLoggedIn ? try? api.dailySongs() : nil
-        let results = await (albums, songs)
-        guard !Task.isCancelled,
-              context.accountToken == settings.cookie.hashValue,
+        guard library.isLoggedIn, let songs = try? await api.dailySongs(),
+              !Task.isCancelled, context.accountToken == settings.cookie.hashValue,
               context.musicArea == settings.musicArea else { return }
-        if let albums = results.0 { newAlbums = albums }
-        if let songs = results.1 { dailySongs = songs }
+        dailySongs = songs
     }
 
     private func loadFallbacks() async {
@@ -439,8 +574,7 @@ struct HomeRecommendedView: View {
         let requestedBlockIDs = payload.blocks.map(\.id)
         let serverFeed = HomeRecommendationFeed(
             blocks: payload.blocks,
-            includesPodcasts:
-                settings.isContentFeatureEnabled(.podcasts)
+            includesPodcasts: false
         )
         let fallbackLoader = HomeRecommendationFallbackLoader(
             api: api,
@@ -448,9 +582,7 @@ struct HomeRecommendedView: View {
             serverFeed: serverFeed,
             region: HomeMusicRegion(
                 settingValue: settings.musicArea
-            ),
-            includesPodcasts:
-                settings.isContentFeatureEnabled(.podcasts)
+            )
         )
         let newFallbacks = await fallbackLoader.load(
             charts: charts
@@ -473,7 +605,7 @@ struct HomeRecommendedView: View {
               ) else { return }
         await api.pageContentCache.store(
             HomeContentSnapshot(payload: payload, charts: charts, fallbacks: fallbacks,
-                                dailySongs: dailySongs, newAlbums: newAlbums, refreshedAt: lastSuccessfulRefresh),
+                                dailySongs: dailySongs, refreshedAt: lastSuccessfulRefresh),
             for: HomeContentSnapshot.cacheKey(musicArea: settings.musicArea)
         )
     }
@@ -498,7 +630,6 @@ private struct HomeRecommendedFallbackLoadRequest: Hashable {
     let accountID: Int?
     let isLoggedIn: Bool
     let musicArea: String
-    let podcastsEnabled: Bool
     let favoritePlaylistIDs: [Int]
     let likedSongID: Int?
 }

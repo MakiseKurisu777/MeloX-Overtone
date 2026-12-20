@@ -158,7 +158,7 @@ struct CloudMusicView: View {
                         Text(section.title).font(.headline).foregroundStyle(.primary)
                     }
                 }
-                .sectionIndexLabel(section.title.isEmpty ? nil : section.title)
+                .adaptiveIndexLabel(section.title.isEmpty ? nil : section.title)
             }
 
             paginationFooter
@@ -176,7 +176,7 @@ struct CloudMusicView: View {
         }
         .listStyle(.plain)
         .listSectionSpacing(4)
-        .listSectionIndexVisibility(sort == .added ? .hidden : .visible)
+        .adaptiveListIndex(sections.map(\.title), visible: sort != .added)
         .task(id: request) {
             guard let result = try? await request.build(), !Task.isCancelled else { return }
             sections = result

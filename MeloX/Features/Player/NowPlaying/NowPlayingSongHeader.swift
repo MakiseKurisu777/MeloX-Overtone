@@ -98,7 +98,6 @@ struct NowPlayingSongHeader: View {
                     PlayerMarquee(text: song.name)
                         .font(.headline)
 
-                    HeartModeNowPlayingBadge().fixedSize()
                     ListenTogetherNowPlayingBadge().fixedSize()
                 }
 
@@ -159,7 +158,6 @@ struct NowPlayingLandscapeSongHeader: View {
                     PlayerMarquee(text: song.name)
                         .font(.headline)
 
-                    HeartModeNowPlayingBadge().fixedSize()
                     ListenTogetherNowPlayingBadge().fixedSize()
                 }
 

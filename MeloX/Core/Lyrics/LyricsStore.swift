@@ -21,6 +21,10 @@ final class LyricsStore {
 
     @ObservationIgnored
     private var loadGeneration = 0
+    #if CLARIA_PAD18
+    // Each progressive replacement, including same-count translated lyrics, owns its geometry.
+    private(set) var contentRevision: UInt64 = 0
+    #endif
 
     init(service: LyricsService) {
         self.service = service
@@ -34,6 +38,9 @@ final class LyricsStore {
     }
 
     func load(for song: Song?) async {
+        #if CLARIA_PAD18
+        contentRevision &+= 1
+        #endif
         loadGeneration += 1
         let generation = loadGeneration
 
@@ -85,6 +92,9 @@ final class LyricsStore {
     }
 
     private func apply(_ result: ResolvedLyrics) {
+        #if CLARIA_PAD18
+        if lyrics != result.lines || plainText != result.plainText { contentRevision &+= 1 }
+        #endif
         lyrics = result.lines
         plainText = result.plainText
         source = result.source

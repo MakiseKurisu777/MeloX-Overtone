@@ -18,6 +18,7 @@ struct NowPlayingAppleMusicBackground: View {
 
     @State private var meshIndex = Int.random(in: 0..<5)
     @State private var pinchMix: Float
+    @State private var foregroundGeneration = 0
 
     init(
         artworkURL: URL?,
@@ -36,16 +37,29 @@ struct NowPlayingAppleMusicBackground: View {
 
     var body: some View {
         GeometryReader { proxy in
+            // Both mesh shaders use normalized coordinates. Only the diffuse
+            // layer is rasterized here, never the cover, lyrics or controls.
+            #if CLARIA_PAD18
+            // A fixed offscreen resolution avoids recreating both mesh textures on lyrics entry.
+            // Only the blurred, normalized mesh is downsampled; text and artwork remain native.
+            let scale: CGFloat = 0.5
+            #else
+            let scale: CGFloat = UIDevice.current.userInterfaceIdiom == .phone ? 0.5 : 1
+            #endif
+            let renderSize = CGSize(width: max(1, proxy.size.width * scale),
+                                    height: max(1, proxy.size.height * scale))
+            let backdrop = artwork(in: renderSize)
             TimelineView(
                 .animation(
                     minimumInterval:
                         isBehindLyrics
-                        ? 1.0 / 120.0
+                        ? 1.0 / 30.0
                         : 1.0 / 60.0,
                     paused: pausesAnimation
                 )
             ) { context in
                 let spectrum = effectiveSpectrum
+                let time = animationTime(at: context.date)
 
                 ZStack {
                     Color(
@@ -54,13 +68,11 @@ struct NowPlayingAppleMusicBackground: View {
                         blue: 0.18
                     )
 
-                    artwork(in: proxy.size)
+                    backdrop
                         .layerEffect(
                             AppleMusicBackdropShader.rotation(
-                                size: proxy.size,
-                                time: animationTime(
-                                    at: context.date
-                                ),
+                                size: renderSize,
+                                time: time,
                                 spectrum: spectrum,
                                 saturation: saturation,
                                 blackScrimAlpha:
@@ -70,19 +82,17 @@ struct NowPlayingAppleMusicBackground: View {
                                 motionIntensity:
                                     motionIntensity
                             ),
-                            maxSampleOffset: proxy.size
+                            maxSampleOffset: renderSize
                         )
-                        .blur(radius: 80, opaque: true)
+                        .blur(radius: 80 * scale, opaque: true)
                         .layerEffect(
                             AppleMusicBackdropShader.pinch(
-                                size: proxy.size,
-                                time: animationTime(
-                                    at: context.date
-                                ),
+                                size: renderSize,
+                                time: time,
                                 pinchMix: pinchMix,
                                 meshIndex: meshIndex
                             ),
-                            maxSampleOffset: proxy.size
+                            maxSampleOffset: renderSize
                         )
 
                     Color.white.opacity(0.1)
@@ -98,11 +108,19 @@ struct NowPlayingAppleMusicBackground: View {
                     .opacity(0.4)
                 }
                 .frame(
-                    width: proxy.size.width,
-                    height: proxy.size.height
+                    width: renderSize.width,
+                    height: renderSize.height
                 )
                 .clipped()
+                .drawingGroup(opaque: true)
             }
+            .frame(width: renderSize.width, height: renderSize.height)
+            .scaleEffect(1 / scale, anchor: .topLeading)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { foregroundGeneration &+= 1 }
         }
         .onChange(of: isBehindLyrics) { _, newValue in
             withAnimation(
@@ -150,7 +168,7 @@ struct NowPlayingAppleMusicBackground: View {
                 )
             }
         }
-        .id(artworkURL)
+        .id("\(artworkURL?.absoluteString ?? "")|\(foregroundGeneration)")
         .frame(width: size.width, height: size.height)
         .clipped()
     }
@@ -164,7 +182,7 @@ struct NowPlayingAppleMusicBackground: View {
 
     private var effectiveSpectrum:
         PlaybackAudioSpectrumSnapshot {
-        guard audioResponseEnabled,
+        guard audioResponseEnabled, scenePhase == .active, player.isPlaying,
               !accessibilityReduceMotion,
               !accessibilityDimFlashingLights,
               !isLuminanceReduced else {

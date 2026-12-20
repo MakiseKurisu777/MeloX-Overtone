@@ -7,6 +7,15 @@ struct LibraryArtistsView: View {
     @Environment(\.locale) private var locale
     @State private var filter: LibrarySongFilter = .all
 
+    #if CLARIA_PAD18
+    @Environment(\.pad18DetailWidth) private var width
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selectedArtistID: Int?
+    private var showsDetail: Bool { width >= 834 && !typeSize.isAccessibilitySize }
+    #else
+    private var showsDetail: Bool { false }
+    #endif
+
     var body: some View {
         let request = ArtistIndexRequest(
             followed: library.favoriteArtists, albums: library.favoriteAlbums, songs: library.favoriteSongs,
@@ -15,11 +24,17 @@ struct LibraryArtistsView: View {
         )
         let cached = library.artistIndex.value(for: request)
         let sections = cached ?? []
+        #if CLARIA_PAD18
+        let selected = selectedArtistID.flatMap { id in
+            sections.lazy.compactMap { $0.artists.first { $0.id == id } }.first
+        } ?? sections.first?.artists.first
+        #endif
+        HStack(spacing: 0) {
         List {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.artists) { artist in
-                        NavigationLink(value: MusicRoute.artist(artist.id)) {
+                        let label = Group {
                             HStack(spacing: 12) {
                                 ArtworkImage(url: artist.artworkURL, cornerRadius: 24, placeholderSymbol: "music.microphone")
                                     .frame(width: 48, height: 48)
@@ -31,18 +46,46 @@ struct LibraryArtistsView: View {
                                 }
                             }
                         }
-                        .musicMatchedTransitionSource(for: .artist(artist.id))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                        Group {
+                            #if CLARIA_PAD18
+                            if showsDetail {
+                                Button { selectedArtistID = artist.id } label: { label }
+                                    .buttonStyle(Pad18PressStyle())
+                                    .accessibilityAddTraits(selected?.id == artist.id ? .isSelected : [])
+                                    .listRowBackground(selected?.id == artist.id ? Color.accentColor.opacity(0.12) : Color.clear)
+                            } else {
+                                NavigationLink(value: MusicRoute.artist(artist.id)) { label }
+                                    .musicMatchedTransitionSource(for: .artist(artist.id))
+                            }
+                            #else
+                            NavigationLink(value: MusicRoute.artist(artist.id)) { label }
+                                .musicMatchedTransitionSource(for: .artist(artist.id))
+                            #endif
+                        }
                         .listRowInsets(.init(top: 4, leading: 20, bottom: 4, trailing: 16))
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 60 }
                     }
                 } header: {
                     Text(section.title).font(.headline).foregroundStyle(.primary)
                 }
-                .sectionIndexLabel(section.title)
+                .adaptiveIndexLabel(section.title)
             }
         }
         .listStyle(.plain)
-        .listSectionIndexVisibility(.visible)
+        .adaptiveListIndex(sections.map(\.title))
+        .refreshable { await library.refresh(force: true) }
+        .frame(width: showsDetail && selected != nil ? min(340, width * 0.32) : nil)
+        if showsDetail && selected != nil {
+            Divider()
+            if let selected {
+                ArtistDetailView(id: selected.id)
+                    .id(selected.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 LibraryFilterMenu(selection: $filter, allTitle: "ui.library.artists.all", allSymbol: "music.microphone")
@@ -53,7 +96,6 @@ struct LibraryArtistsView: View {
                 try await request.build()
             }
         }
-        .refreshable { await library.refresh(force: true) }
         .overlay {
             if sections.isEmpty {
                 if cached == nil || library.phase == .loading {

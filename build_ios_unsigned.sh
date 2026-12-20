@@ -7,8 +7,9 @@ PROJECT="$ROOT/MeloX.xcodeproj"
 SCHEME="MeloX"
 APP_NAME="MeloX"
 DERIVED_DATA="$BUILD/DerivedData-iOS"
-STAGING="$BUILD/IPA"
-IPA_PATH="$BUILD/MeloX-Overtone-iOS-unsigned.ipa"
+mkdir -p "$BUILD"
+STAGING="$(mktemp -d "$BUILD/IPA.XXXXXX")"
+IPA_PATH="$STAGING/MeloX-Overtone-iOS-unsigned.ipa"
 RELEASE_NOTES_PATH="$BUILD/ReleaseNotes.json"
 RELEASE_NOTES_MARKDOWN_PATH="$BUILD/ReleaseNotes.md"
 # Older CI callers used "legacy" for the unsigned build.
@@ -19,15 +20,11 @@ esac
 
 EXPECTED_APP_BUNDLE_ID="com.aritxonly.MeloX"
 EXPECTED_WIDGET_BUNDLE_ID="$EXPECTED_APP_BUNDLE_ID.LyricsWidget"
-EXPECTED_WATCH_BUNDLE_ID="$EXPECTED_APP_BUNDLE_ID.watchkitapp"
 
-rm -rf "$DERIVED_DATA" "$STAGING"
-rm -f "$IPA_PATH" "$RELEASE_NOTES_PATH" "$RELEASE_NOTES_MARKDOWN_PATH"
-mkdir -p "$BUILD"
 
 echo "========== Build personal unsigned IPA / 构建个人版未签名 IPA =========="
 
-xcodebuild clean build \
+xcodebuild build \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration Release \
@@ -36,6 +33,7 @@ xcodebuild clean build \
   OVERTONE_BASE_BUNDLE_ID="$EXPECTED_APP_BUNDLE_ID" \
   OVERTONE_WIDGET_SUFFIX=LyricsWidget \
   REGISTER_APP_GROUPS=NO \
+  SWIFT_COMPILATION_MODE=incremental \
   CODE_SIGN_STYLE=Manual \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
@@ -57,7 +55,7 @@ if [[ ! -f "$APP_PATH/ReleaseNotes.json" || ! -f "$APP_PATH/ReleaseNotes.md" ]];
 fi
 
 WIDGET_PATH="$APP_PATH/PlugIns/MeloXLyricsWidget.appex"
-WATCH_PATH="$APP_PATH/Watch/MeloX Watch App.app"
+
 
 assert_bundle_identifier() {
   local bundle_path="$1"
@@ -81,14 +79,6 @@ assert_bundle_identifier() {
 
 assert_bundle_identifier "$APP_PATH" "$EXPECTED_APP_BUNDLE_ID" "MeloX"
 assert_bundle_identifier "$WIDGET_PATH" "$EXPECTED_WIDGET_BUNDLE_ID" "MeloXLyricsWidget"
-assert_bundle_identifier "$WATCH_PATH" "$EXPECTED_WATCH_BUNDLE_ID" "MeloX Watch App"
-
-WATCH_COMPANION_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_PATH/Info.plist")"
-if [[ "$WATCH_COMPANION_BUNDLE_ID" != "$EXPECTED_APP_BUNDLE_ID" ]]; then
-  echo "Watch companion mismatch: $WATCH_COMPANION_BUNDLE_ID (expected $EXPECTED_APP_BUNDLE_ID)" >&2
-  exit 1
-fi
-
 ditto --norsrc "$APP_PATH/ReleaseNotes.json" "$RELEASE_NOTES_PATH"
 ditto --norsrc "$APP_PATH/ReleaseNotes.md" "$RELEASE_NOTES_MARKDOWN_PATH"
 

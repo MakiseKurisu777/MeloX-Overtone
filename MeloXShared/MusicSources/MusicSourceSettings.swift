@@ -5,7 +5,7 @@ struct MusicSourceSettingsSection: View {
     private let library = MusicSourceLibrary.shared
     @State private var importing = false
     @State private var candidate: MusicSourcePackage?
-    let configure: (MusicSourcePackage) -> Void
+    @State private var editing: MusicSourcePackage?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -14,23 +14,17 @@ struct MusicSourceSettingsSection: View {
                 Text("ui.common.netease_cloud_music").tag(MusicSourceOrder.netease)
                 ForEach(library.enabled) { Text(verbatim: $0.manifest.name).tag($0.id) }
             }
-            .id("ui.sources.default")
             ForEach(library.packages) { package in
                 HStack {
                     Toggle(package.manifest.name, isOn: Binding(
                         get: { !library.disabled.contains(package.id) },
                         set: { library.setEnabled($0, id: package.id) }
                     ))
-                    Spacer(minLength: 12)
-                    Button("ui.sources.configure", systemImage: "info.circle") {
-                        configure(package)
-                    }
+                    Button("ui.sources.configure", systemImage: "info.circle") { editing = package }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
-                .id("plugin-" + package.id)
             }
             Button("ui.sources.import", systemImage: "square.and.arrow.down") { importing = true }
-                .id("ui.sources.import")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "meisource") ?? .data]) { result in
             do { candidate = try MusicSourcePackage(url: result.get()) }
@@ -46,53 +40,57 @@ struct MusicSourceSettingsSection: View {
         } message: { package in
             Text(verbatim: package.manifest.name + " " + package.manifest.version + "\n" + package.manifest.permissions.network.joined(separator: ", "))
         }
+        .sheet(item: $editing) { MusicSourceEditor(package: $0) }
         .alert("ui.error.operation_failed.title", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) { Button("ui.common.ok") {} } message: { Text(errorMessage ?? "") }
     }
 }
 
-struct MusicSourceEditor: View {
+private struct MusicSourceEditor: View {
     @Environment(\.dismiss) private var dismiss
     let package: MusicSourcePackage
     @State private var values: [String: String] = [:]
     @State private var errorMessage: String?
 
     var body: some View {
-        Form {
-            LabeledContent("ui.sources.version", value: package.manifest.version)
-            Section("ui.sources.network") {
-                ForEach(package.manifest.permissions.network, id: \.self) { Text(verbatim: $0) }
+        NavigationStack {
+            Form {
+                LabeledContent("ui.sources.version", value: package.manifest.version)
+                Section("ui.sources.network") {
+                    ForEach(package.manifest.permissions.network, id: \.self) { Text(verbatim: $0) }
+                }
+                ForEach(package.manifest.config ?? []) { field in
+                    let binding = Binding(get: { values[field.key] ?? "" }, set: { values[field.key] = $0 })
+                    if field.secret == true {
+                        SecureField(field.label, text: binding)
+                    } else {
+                        TextField(field.label, text: binding)
+                    }
+                }
+                if !MusicSourceLibrary.shared.builtInIDs.contains(package.id) {
+                    Button("ui.sources.remove", role: .destructive) {
+                        do { try MusicSourceLibrary.shared.remove(package); dismiss() }
+                        catch { errorMessage = error.localizedDescription }
+                    }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
             }
-            ForEach(package.manifest.config ?? []) { field in
-                let binding = Binding(get: { values[field.key] ?? "" }, set: { values[field.key] = $0 })
-                if field.secret == true {
-                    SecureField(field.label, text: binding)
-                } else {
-                    TextField(field.label, text: binding)
+            .formStyle(.grouped)
+            .navigationTitle(package.manifest.name)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("ui.common.cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("ui.common.done") {
+                        do { try MusicSourceConfiguration.save(values, for: package); dismiss() }
+                        catch { errorMessage = error.localizedDescription }
+                    }
                 }
             }
-            if !MusicSourceLibrary.shared.builtInIDs.contains(package.id) {
-                Button("ui.sources.remove", role: .destructive) {
-                    do { try MusicSourceLibrary.shared.remove(package); dismiss() }
-                    catch { errorMessage = error.localizedDescription }
-                }
-            }
-            if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
         }
-        .formStyle(.grouped)
-        .navigationTitle(package.manifest.name)
-        .toolbar {
-            #if os(macOS)
-            ToolbarItem(placement: .cancellationAction) { Button("ui.common.cancel") { dismiss() } }
-            #endif
-            ToolbarItem(placement: .confirmationAction) {
-                Button("ui.common.done") {
-                    do { try MusicSourceConfiguration.save(values, for: package); dismiss() }
-                    catch { errorMessage = error.localizedDescription }
-                }
-            }
-        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 380)
+        #endif
         .onAppear {
             do { values = try MusicSourceConfiguration.read(package) }
             catch { errorMessage = error.localizedDescription }

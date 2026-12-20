@@ -65,6 +65,5 @@ struct BluetoothDeviceMappingsView: View {
             Text(name.isEmpty ? L10n.string("ui.settings.bluetooth_devices.unknown") : name)
         }
         .pickerStyle(.menu)
-        .id("device-" + id)
     }
 }

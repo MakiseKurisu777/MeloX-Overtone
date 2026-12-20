@@ -16,6 +16,9 @@ enum AppleMusicLyricsPlaybackFocus: Hashable {
 }
 
 struct AppleMusicLyricsFocusCoordinator: View {
+    #if CLARIA_PAD18
+    @State private var playbackCursor = LyricPlaybackCursor()
+    #endif
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
 
@@ -121,10 +124,14 @@ struct AppleMusicLyricsFocusCoordinator: View {
     private func playbackPosition(
         at playbackTime: TimeInterval
     ) -> AppleMusicLyricsPlaybackFocusPosition {
+        #if CLARIA_PAD18
+        let lyricPosition = playbackCursor.position(at: playbackTime, in: lyrics)
+        #else
         let lyricPosition = LyricPlaybackTimeline.position(
             at: playbackTime,
             in: lyrics
         )
+        #endif
         let interludePosition = LyricInterludeTimeline.position(
             at: playbackTime,
             in: interludes
@@ -166,7 +173,11 @@ struct AppleMusicLyricsFocusCoordinator: View {
     }
 
     private var advanceTime: TimeInterval {
+        #if CLARIA_PAD18
+        settings.effectiveLyricsAdvanceTime(hasSyllableSyncedLyrics: playbackCursor.hasSyllables(in: lyrics))
+        #else
         settings.effectiveLyricsAdvanceTime(for: lyrics)
+        #endif
     }
 }
 

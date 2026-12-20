@@ -12,10 +12,6 @@ struct DesktopNowPlayingArtwork: View {
     let isPlaying: Bool
     let shrinksWhenPaused: Bool
 
-    let motionURL: URL?
-    let playMotion: Bool
-
-    @State private var readyMotionURL: URL?
     @State private var bounceScale: CGFloat = 1
 
     private var isExpanded: Bool {
@@ -27,23 +23,10 @@ struct DesktopNowPlayingArtwork: View {
     }
 
     var body: some View {
-        ZStack {
-            DesktopArtworkView(url: artworkURL, cornerRadius: 11)
-                .opacity(motionURL != nil && readyMotionURL == motionURL ? 0 : 1)
-            if let motionURL {
-                DesktopMotionArtwork(url: motionURL, playing: playMotion) { ready in
-                    readyMotionURL = ready ? motionURL : nil
-                }
-                .id(motionURL)
-                .clipShape(.rect(cornerRadius: 11))
-                .mask(LinearGradient(stops: [
-                    .init(color: .clear, location: 0), .init(color: .black, location: 0.13),
-                    .init(color: .black, location: 0.84), .init(color: .clear, location: 1),
-                ], startPoint: .top, endPoint: .bottom))
-                .allowsHitTesting(false)
-            }
-        }
-        .onChange(of: motionURL) { readyMotionURL = nil }
+        DesktopArtworkView(
+            url: artworkURL,
+            cornerRadius: 11
+        )
         .aspectRatio(1, contentMode: .fit)
         .frame(width: pausedSize, height: pausedSize)
         .scaleEffect(expansionScale * bounceScale)

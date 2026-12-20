@@ -12,8 +12,7 @@ struct NowPlayingQueuePage: View {
     let onSongHeaderOffsetChange: (CGFloat) -> Void
     let onReorderingChange: (Bool) -> Void
     @State private var isReordering = false
-    @State private var isLoadingRadio = false
-    @State private var radioError: String?
+    @State private var entriesCache = QueueEntriesCache()
 
     @State private var songHeaderHeight = NowPlayingSongHeader.referenceHeight
     @State private var scrollOffset: CGFloat = 0
@@ -45,7 +44,8 @@ struct NowPlayingQueuePage: View {
     var body: some View {
         VStack(spacing: 0) {
             UpcomingQueueList(
-                entries: upcomingEntries,
+                entries: entriesCache.entries(for: player),
+                revision: player.queueRevision,
                 headerInset: reservedSongHeaderHeight + 60,
                 indicatorInset: visibleQueueTopInset,
                 onScroll: { offset in
@@ -88,22 +88,6 @@ struct NowPlayingQueuePage: View {
                     .clipped()
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if player.isPrivateRoaming && !isReordering {
-                    Button {
-                        Task { await loadMoreRadio() }
-                    } label: {
-                        if isLoadingRadio {
-                            ProgressView()
-                        } else if let radioError {
-                            Label(radioError, systemImage: "arrow.clockwise")
-                        } else {
-                            Label("ui.explore.more_recommendations", systemImage: "plus.circle")
-                        }
-                    }
-                    .disabled(isLoadingRadio)
-                }
-            }
             .padding(.bottom, bottomContentInset)
         }
         .onDisappear {
@@ -121,43 +105,9 @@ struct NowPlayingQueuePage: View {
         }
     }
 
-    private func loadMoreRadio() async {
-        guard !isLoadingRadio else { return }
-        isLoadingRadio = true
-        defer { isLoadingRadio = false }
-        do {
-            try await player.loadRoamingPage()
-            radioError = nil
-        } catch is CancellationError {
-            radioError = nil
-        } catch {
-            radioError = error.localizedDescription
-        }
-    }
-
-    private var upcomingEntries: [UpcomingQueueEntry] {
-        var occurrences: [Int: Int] = [:]
-        return player.unplayedQueueIndices.compactMap { index in
-            guard player.queue.indices.contains(index) else {
-                return nil
-            }
-            let song = player.queue[index]
-            let occurrence = occurrences[song.id, default: 0]
-            occurrences[song.id] = occurrence + 1
-            return UpcomingQueueEntry(
-                id: UpcomingQueueEntry.ID(
-                    songID: song.id,
-                    occurrence: occurrence
-                ),
-                queueIndex: index,
-                song: song
-            )
-        }
-    }
-
     private var bottomContentInset: CGFloat {
         presentation == .portrait
-            ? (isReordering ? 0 : NowPlayingBottomControls.coreHeight)
+            ? (isReordering ? 0 : NowPlayingBottomControls.compactHeight)
             : 12
     }
 
@@ -176,6 +126,7 @@ struct NowPlayingQueuePage: View {
     private func updateSongHeaderState(for offset: CGFloat) {
         guard presentation == .portrait else { return }
 
+        guard offset != scrollOffset else { return }
         scrollOffset = offset
 
         onSongHeaderOffsetChange(
@@ -215,7 +166,7 @@ private struct NowPlayingQueueModeControls: View {
     var body: some View {
         HStack(spacing: 14) {
             modeButton(
-                systemImage: "shuffle",
+                title: "随机", systemImage: "shuffle",
                 isSelected: player.isShuffled,
                 isEnabled: true,
                 accessibilityLabel:
@@ -226,7 +177,7 @@ private struct NowPlayingQueueModeControls: View {
             )
 
             modeButton(
-                systemImage: player.repeatMode.systemImage,
+                title: "循环", systemImage: player.repeatMode.systemImage,
                 isSelected: player.repeatMode != .off,
                 isEnabled: true,
                 accessibilityLabel:
@@ -235,7 +186,7 @@ private struct NowPlayingQueueModeControls: View {
             )
 
             modeButton(
-                systemImage: "infinity",
+                title: "自动续播", systemImage: "infinity",
                 isSelected: player.isAutoplayEnabled,
                 isEnabled: !player.isListenTogetherSessionActive,
                 accessibilityLabel:
@@ -246,7 +197,7 @@ private struct NowPlayingQueueModeControls: View {
             )
 
             modeButton(
-                systemImage: "circle.circle.fill",
+                title: "自动混音", systemImage: "circle.circle.fill",
                 isSelected: player.isAutoMixEnabled,
                 isEnabled: !player.isListenTogetherSessionActive,
                 accessibilityLabel:
@@ -259,6 +210,7 @@ private struct NowPlayingQueueModeControls: View {
     }
 
     private func modeButton(
+        title: String,
         systemImage: String,
         isSelected: Bool,
         isEnabled: Bool,
@@ -266,11 +218,10 @@ private struct NowPlayingQueueModeControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .contentTransition(
-                    .symbolEffect(.replace.downUp.wholeSymbol)
-                )
-                .font(.title3.weight(.semibold))
+            VStack(spacing: 2) {
+                Image(systemName: systemImage).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+            }
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
                 .foregroundStyle(
@@ -391,4 +342,34 @@ struct UpcomingQueueEntry: Identifiable, Equatable {
     let id: ID
     let queueIndex: Int
     let song: Song
+}
+
+// Scrolling changes insets every frame, but only queue mutations invalidate the rows.
+@MainActor
+private final class QueueEntriesCache {
+    private var revision: UInt64?
+    private var cached: [UpcomingQueueEntry] = []
+    func entries(for player: PlayerStore) -> [UpcomingQueueEntry] {
+        if revision == player.queueRevision { return cached }
+        revision = player.queueRevision
+        let songs = player.queue
+        var occurrences: [Int: Int] = [:]
+        cached = player.unplayedQueueIndices.compactMap { index in
+            guard songs.indices.contains(index) else {
+                return nil
+            }
+            let song = songs[index]
+            let occurrence = occurrences[song.id, default: 0]
+            occurrences[song.id] = occurrence + 1
+            return UpcomingQueueEntry(
+                id: UpcomingQueueEntry.ID(
+                    songID: song.id,
+                    occurrence: occurrence
+                ),
+                queueIndex: index,
+                song: song
+            )
+        }
+        return cached
+    }
 }

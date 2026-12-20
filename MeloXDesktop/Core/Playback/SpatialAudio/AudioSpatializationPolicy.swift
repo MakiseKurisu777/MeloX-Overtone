@@ -3,11 +3,11 @@ import AVFoundation
 @MainActor
 enum AudioSpatializationPolicy {
     static func apply(_ mode: SpatialAudioMode, to deck: AudioPlaybackDeck) {
-        let formats: AVAudioSpatializationFormats = switch mode {
-        case .automatic: .monoStereoAndMultichannel
-        case .multichannelOnly: .multichannel
-        case .disabled: []
+        let isEnabled = switch mode {
+        case .automatic: true
+        case .multichannelOnly: deck.channelCount > 2
+        case .disabled: false
         }
-        deck.setSpatializationFormats(formats)
+        deck.setSpatializationEnabled(isEnabled)
     }
 }

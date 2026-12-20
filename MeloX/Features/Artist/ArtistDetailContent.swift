@@ -33,7 +33,6 @@ struct ArtistDetailContent: View {
                         ArtistDetailHeroView(
                             artist: artist,
                             heroArtworkURL: heroArtworkURL,
-                            viewport: proxy.size,
                             palette: palette,
                             songs: songs,
                             isFollowed: isFollowed,
@@ -93,9 +92,9 @@ struct ArtistDetailContent: View {
                 .refreshable {
                     await onRefresh()
                 }
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
-        .ignoresSafeArea(.container, edges: .top)
         .foregroundStyle(.primary)
     }
 

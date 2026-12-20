@@ -19,15 +19,10 @@ struct DesktopNowPlayingGlassCapsule: ViewModifier {
     }
 }
 
-/// Sizes the glass disc from the same layout scale as its glyph. A fixed
-/// diameter would let the icon grow past the disc once a full-screen window
-/// raises `elementScale` above 1.
 struct DesktopNowPlayingCircularGlass: ViewModifier {
-    var scale: CGFloat = 1
-
     func body(content: Content) -> some View {
         content
-            .frame(width: 28 * scale, height: 28 * scale)
+            .frame(width: 28, height: 28)
             .foregroundStyle(.white)
             .background(.white.opacity(0.12), in: .circle)
             .overlay {

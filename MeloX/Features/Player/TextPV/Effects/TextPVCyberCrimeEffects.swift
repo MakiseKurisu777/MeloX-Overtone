@@ -144,7 +144,7 @@ extension TextPVEffectPainter {
             let points = 18
             for index in 0..<points {
                 let angle = CGFloat(index) / CGFloat(points) * 2 * .pi
-                let spike = index.isMultiple(of: 4) ? 1.8 : 1
+                let spike: CGFloat = index.isMultiple(of: 4) ? 1.8 : 1
                 let currentRadius = radius * (0.55 + random(splatter * 100 + index) * 0.55) * spike
                 let point = CGPoint(
                     x: center.x + cos(angle) * currentRadius,

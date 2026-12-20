@@ -50,8 +50,6 @@ enum APIError: LocalizedError {
 @MainActor
 @Observable
 final class NeteaseAPI {
-    let playbackObservation = PlaybackSyncObservation()
-
     @ObservationIgnored
     private let settings: AppSettings
 
@@ -189,42 +187,13 @@ final class NeteaseAPI {
         return response.albums
     }
 
-    func artist(id: Int) async throws -> (artist: Artist, hotSongs: [Song]) {
+    func artist(id: Int) async throws -> (Artist, [Song], [Album]) {
         let detail: ArtistDetailResponse = try await client.eapi("/api/v1/artist/\(id)")
-        return (detail.artist, detail.hotSongs)
-    }
-
-    func artistAlbums(id: Int, offset: Int, limit: Int) async throws -> (items: [Album], hasMore: Bool) {
-        let path = "/api/artist/albums/\(id)"
-        let data: [String: Any] = ["limit": limit, "offset": offset, "total": true]
-        let response: ArtistAlbumsResponse
-        do {
-            response = try await client.eapi(path, data: data)
-        } catch APIError.emptyResponse {
-            response = try await client.weapi(path, data: data)
-        }
-        try validate(responseCode: response.code ?? 200)
-        return (response.hotAlbums, response.more ?? (response.hotAlbums.count == limit))
-    }
-
-    func artistSongs(id: Int, offset: Int, limit: Int) async throws -> (items: [Song], hasMore: Bool) {
-        let path = "/api/v1/artist/songs"
-        let data: [String: Any] = [
-            "id": id,
-            "order": "hot",
-            "work_type": 1,
-            "offset": offset,
-            "limit": limit,
-        ]
-        let response: ArtistSongsResponse
-        do {
-            response = try await client.eapi(path, data: data)
-        } catch APIError.emptyResponse {
-            response = try await client.weapi(path, data: data)
-        }
-        try validate(responseCode: response.code)
-        let hasMore = response.more ?? response.total.map { offset + response.songs.count < $0 }
-        return (response.songs, hasMore ?? (response.songs.count == limit))
+        let albums: ArtistAlbumsResponse = try await client.eapi(
+            "/api/artist/albums/\(id)",
+            data: ["limit": 100, "offset": 0, "total": true]
+        )
+        return (detail.artist, detail.hotSongs, albums.hotAlbums)
     }
 
     func subscribedArtists(limit: Int = 2_000) async throws -> [Artist] {
@@ -271,20 +240,6 @@ final class NeteaseAPI {
             )
         }
         try validate(responseCode: response.code, message: response.message)
-    }
-
-    func motionArtworkURL(songID: Int) async throws -> URL? {
-        struct Response: Decodable {
-            struct Cover: Decodable { let videoPlayUrl: String? }
-            let data: Cover?
-        }
-        let response: Response = try await client.eapi(
-            "/api/songplay/dynamic-cover", data: ["songId": songID], authenticated: true
-        )
-        guard let value = response.data?.videoPlayUrl,
-              let url = securePlaybackURL(from: value), url.scheme == "https", url.host != nil
-        else { return nil }
-        return url
     }
 
     func songDetails(ids: [Int]) async throws -> [Song] {
@@ -402,27 +357,28 @@ final class NeteaseAPI {
 
     func songComments(
         id: Int,
-        sort: SongCommentSort,
-        cursor: String,
-        page: Int,
-        limit: Int = 20
+        offset: Int = 0,
+        limit: Int = 20,
+        beforeTime: Int64 = 0
     ) async throws -> SongCommentsResponse {
-        try await resourceComments(threadID: "R_SO_4_\(id)", sort: sort, cursor: cursor, page: page, limit: limit)
-    }
-
-    func resourceComments(threadID: String, sort: SongCommentSort, cursor: String, page: Int,
-                          limit: Int = 20) async throws -> SongCommentsResponse {
-        let response: SongCommentsResponse = try await client.eapi(
-            "/api/v2/resource/comments",
-            data: [
-                "threadId": threadID,
-                "sortType": sort.rawValue,
-                "cursor": cursor,
-                "pageNo": page,
-                "pageSize": limit,
-                "showInner": false,
-            ]
-        )
+        let path = "/api/v1/resource/comments/R_SO_4_\(id)"
+        let data: [String: Any] = [
+            "rid": id,
+            "limit": limit,
+            "offset": offset,
+            "beforeTime": beforeTime,
+        ]
+        let response: SongCommentsResponse
+        do {
+            // @neteaseapireborn/api 对该路由使用 weapi。
+            response = try await client.weapi(path, data: data)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch APIError.emptyResponse {
+            // CFNetwork 请求部分网易云 weapi 路由时会得到 HTTP 200 空包；
+            // 保留完全相同的原始路由和参数，仅切换到其支持的 eapi 传输。
+            response = try await client.eapi(path, data: data)
+        }
         try validate(responseCode: response.code)
         return response
     }
@@ -431,25 +387,19 @@ final class NeteaseAPI {
         songID: Int,
         parentCommentID: Int64,
         time: Int64 = -1,
-        limit: Int = 10
+        limit: Int = 20
     ) async throws -> SongCommentFloorResponse {
-        try await resourceCommentReplies(threadID: "R_SO_4_\(songID)", parentCommentID: parentCommentID,
-                                         time: time, limit: limit)
-    }
-
-    func resourceCommentReplies(threadID: String, parentCommentID: Int64, time: Int64,
-                                limit: Int = 20) async throws -> SongCommentFloorResponse {
         let path = "/api/resource/comment/floor/get"
         let data: [String: Any] = [
             "parentCommentId": parentCommentID,
-            "threadId": threadID,
+            "threadId": "R_SO_4_\(songID)",
             "time": time,
             "limit": limit,
         ]
         let response: SongCommentFloorResponse
         do {
             // @neteaseapireborn/api/module/comment_floor.js 使用同一路由和 weapi 参数。
-            response = try await client.weapi(path, data: data, retryEmptyResponse: false)
+            response = try await client.weapi(path, data: data)
         } catch is CancellationError {
             throw CancellationError()
         } catch APIError.emptyResponse {

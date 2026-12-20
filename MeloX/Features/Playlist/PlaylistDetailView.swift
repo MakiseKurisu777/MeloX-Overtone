@@ -69,7 +69,12 @@ struct PlaylistDetailView: View {
         )
     }
 
-    var body: some View {
+    private var removeSongAction: ((Song) -> Void)? {
+        guard library.canDelete(displayedPlaylist), !isLoadingMoreTracks, songToLocate == nil else { return nil }
+        return { pendingRemoval = $0 }
+    }
+
+    private var playlistScroll: some View {
         ScrollViewReader { proxy in
             PlaylistDetailContent(
                 playlist: displayedPlaylist,
@@ -94,10 +99,7 @@ struct PlaylistDetailView: View {
                 onPlayAll: { shuffled in
                     await playAll(shuffled: shuffled)
                 },
-                onRemoveSong: library.canDelete(displayedPlaylist)
-                    && !isLoadingMoreTracks && songToLocate == nil
-                    ? { pendingRemoval = $0 }
-                    : nil,
+                onRemoveSong: removeSongAction,
                 highlightedSongID: trackLocator.highlightedSongID
             )
             .task(id: songToLocate) {
@@ -107,6 +109,10 @@ struct PlaylistDetailView: View {
                 await trackLocator.scroll(using: proxy, reduceMotion: accessibilityReduceMotion)
             }
         }
+    }
+
+    private var playlistDialogs: some View {
+        playlistScroll
         .sheet(isPresented: $showsOrder) {
             PlaylistTrackOrderView(playlistID: id, api: api, library: library) { updated in
                 guard self.playlist?.id == updated.id else { return }
@@ -149,11 +155,15 @@ struct PlaylistDetailView: View {
         } message: {
             Text(removalError ?? "")
         }
+    }
+
+    private var playlistNavigation: some View {
+        playlistDialogs
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $searchQuery,
-            placement: .navigationBarDrawer(displayMode: .automatic),
+            placement: .navigationBarDrawer(displayMode: .always),
             prompt: Text(
                 prefersToplistLayout
                     ? L10n.string("ui.toplists.search_prompt")
@@ -176,6 +186,10 @@ struct PlaylistDetailView: View {
                 : .automatic,
             for: .tabBar
         )
+    }
+
+    private var playlistLifecycle: some View {
+        playlistNavigation
         .onAppear {
             updateTabViewBottomAccessoryVisibility()
         }
@@ -199,6 +213,13 @@ struct PlaylistDetailView: View {
             guard playlist == nil else { return }
             await load(waitingForNavigationTransition: true)
         }
+    }
+
+    var body: some View {
+        playlistLifecycle
+        #if CLARIA_PAD18
+        .modifier(Pad18PlaylistReveal())
+        #endif
         .task(id: artworkURL) {
             let transitionDelay = navigationTransitionDelay()
             defer { transitionDelay.cancel() }
@@ -427,7 +448,7 @@ struct PlaylistDetailView: View {
             .accessibilityLabel("ui.common.more")
             .accessibilityIdentifier("collection-toolbar-more")
         }
-        .sharedBackgroundVisibility(.visible)
+        .adaptiveToolbarBackground()
     }
 
     @ToolbarContentBuilder
@@ -697,3 +718,35 @@ struct PlaylistDetailView: View {
         }
     }
 }
+
+
+#if CLARIA_PAD18
+/// Native TabView creates a playlist tab's hosting content lazily on its
+/// first selection, so the system tab switch has no incoming frame to
+/// animate on that first tap. This one-shot reveal supplies the missing
+/// open transition; subsequent taps keep the revealed state and use the
+/// native tab transition.
+private struct Pad18PlaylistReveal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(revealed ? 1 : 0)
+            .offset(y: revealed ? 0 : 16)
+            .onAppear {
+                guard !revealed else { return }
+                if reduceMotion {
+                    revealed = true
+                } else {
+                    withAnimation(
+                        .spring(response: 0.34, dampingFraction: 0.86)
+                        .delay(0.02)
+                    ) {
+                        revealed = true
+                    }
+                }
+            }
+    }
+}
+#endif

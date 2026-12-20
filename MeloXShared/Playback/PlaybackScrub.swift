@@ -11,15 +11,11 @@ final class PlaybackScrub {
         return player.progress
     }
 
-    func binding(
-        for player: PlayerStore,
-        maximum: TimeInterval,
-        seeksOutsideDrag: Bool = true
-    ) -> Binding<TimeInterval> {
+    func binding(for player: PlayerStore, maximum: TimeInterval) -> Binding<TimeInterval> {
         Binding(get: { min(max(self.position(for: player), 0), maximum) }, set: { value in
             if self.songID != nil {
                 self.preview = value
-            } else if seeksOutsideDrag {
+            } else {
                 // Keyboard and accessibility adjustments can arrive outside a drag.
                 player.seek(to: value)
             }
@@ -32,12 +28,8 @@ final class PlaybackScrub {
             preview = nil
         } else {
             if let preview, songID == player.currentSong?.id { player.seek(to: preview) }
-            cancel()
+            songID = nil
+            preview = nil
         }
-    }
-
-    func cancel() {
-        songID = nil
-        preview = nil
     }
 }

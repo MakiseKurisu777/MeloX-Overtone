@@ -1,6 +1,6 @@
 import Foundation
 
-enum HomeMusicRegion: String, Codable {
+enum HomeMusicRegion: String {
     case all = "ALL"
     case chinese = "ZH"
     case western = "EA"

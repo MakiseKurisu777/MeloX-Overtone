@@ -109,7 +109,7 @@ struct DesktopHomeQuickActionsView: View {
             DesktopSectionHeader(title: L10n.string("ui.home.section.quick_actions"))
 
             DesktopHomePagingShelf(
-                items: model.settings.homeQuickActionOrder,
+                items: DesktopHomeQuickAction.allCases,
                 cardWidth: cardWidth,
                 spacing: spacing,
                 visibleItemCount: visibleItemCount,
@@ -293,7 +293,7 @@ private struct DesktopHomeQuickActionButton: View {
                             .lineLimit(2)
                     }
                 }
-                .padding(15)
+                .padding(24)
                 .frame(width: width, height: height)
 
                 if isActive {
@@ -309,8 +309,8 @@ private struct DesktopHomeQuickActionButton: View {
                 }
             }
             .frame(width: width, height: height)
-            .clipShape(.rect(cornerRadius: 9, style: .continuous))
-            .contentShape(.rect(cornerRadius: 9, style: .continuous))
+            .clipShape(.rect(cornerRadius: 15, style: .continuous))
+            .contentShape(.rect(cornerRadius: 15, style: .continuous))
             .shadow(
                 color: .black.opacity(isHovered ? 0.22 : 0.10),
                 radius: isHovered ? 18 : 6,

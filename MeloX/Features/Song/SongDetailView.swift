@@ -1,34 +1,5 @@
 import SwiftUI
 
-enum SongDetailSection: String, CaseIterable {
-    case credits
-    case wiki
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .credits: "ui.song.credits.title"
-        case .wiki: "ui.song.wiki.title"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .credits: "person.2"
-        case .wiki: "book"
-        }
-    }
-}
-
-struct SongDetailMenuActions: View {
-    let open: (SongDetailSection) -> Void
-
-    var body: some View {
-        ForEach(SongDetailSection.allCases, id: \.self) { section in
-            Button(section.title, systemImage: section.systemImage) { open(section) }
-        }
-    }
-}
-
 struct SongDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(NeteaseAPI.self) private var api
@@ -36,55 +7,37 @@ struct SongDetailView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DownloadStore.self) private var downloads
     @Environment(AppSettings.self) private var settings
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let showsDismissButton: Bool
-    @State private var selection: SongDetailSection
-    @State private var showsLyrics = false
+
     @State private var song: Song
     @State private var lyricPayload: NeteaseLyricPayload?
     @State private var parsedLyrics: [LyricLine] = []
-    @State private var isLoadingLyrics = true
+    @State private var isLoadingLyrics = false
     @State private var wiki: SongWiki?
-    @State private var wikiPhase: LoadingPhase = .loading
-    @State private var wikiRevision = 0
-    @State private var wikiRequest = UUID()
-    @State private var metadataRequest = UUID()
     @State private var artistAvatars: [Int: URL] = [:]
     @State private var presentedSheet: SongDetailSheet?
 
-    init(song: Song, initialSection: SongDetailSection = .credits, showsDismissButton: Bool = false) {
+    init(song: Song, showsDismissButton: Bool = false) {
         self.showsDismissButton = showsDismissButton
         _song = State(initialValue: song)
-        _selection = State(initialValue: initialSection)
     }
 
     var body: some View {
         List {
             heroSection
-            switch selection {
-            case .credits:
-                creditsSections
-                albumSection
-            case .wiki:
-                wikiSections
+            lyricsRowSection
+            creditsSections
+            albumSection
+            if let wiki, !wiki.isEmpty {
+                SongWikiSections(wiki: wiki)
             }
         }
         .listStyle(.insetGrouped)
         .refreshable {
-            async let metadata: Void = loadMetadata()
-            await loadWiki()
-            await metadata
+            await loadAllData()
         }
-        .navigationDestination(isPresented: $showsLyrics) {
-            SongLyricsReaderView(
-                song: song,
-                lyrics: parsedLyrics,
-                isPureMusic: lyricPayload?.isPureMusic == true,
-                isLoading: isLoadingLyrics
-            )
-        }
-        .navigationTitle("ui.song.information")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showsDismissButton {
@@ -95,7 +48,7 @@ struct SongDetailView: View {
                         Image(systemName: "xmark")
                     }
                     .tint(.primary)
-                    .accessibilityLabel("ui.common.close")
+                    .accessibilityLabel("ui.song.wiki.close")
                 }
             }
 
@@ -114,10 +67,7 @@ struct SongDetailView: View {
             }
         }
         .task(id: song.id) {
-            await loadMetadata()
-        }
-        .task(id: wikiRevision) {
-            await loadWiki()
+            await loadAllData()
         }
         .alert(
             "ui.error.favorite_failed",
@@ -136,112 +86,32 @@ struct SongDetailView: View {
 
     private var heroSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 16) {
-                SongCreditsHeaderView(song: song)
-                Picker("ui.song.information", selection: $selection) {
-                    ForEach(SongDetailSection.allCases, id: \.self) { section in
-                        Text(section.title).tag(section)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if selection == .credits {
-                    creditActions
-                }
-            }
-            .padding(.vertical, 4)
+            SongCreditsHeaderView(song: song)
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
     }
 
-    private var creditActions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 10))
-        let currentSong = player.currentSong?.id == song.id
-        let playing = currentSong && player.isPlaying
-        return layout {
-            Button {
-                if currentSong {
-                    player.togglePlayback()
-                } else {
-                    Task { await player.play(song, in: [song]) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .accessibilityHidden(true)
-                    Text(playing ? L10n.string("ui.common.pause") : L10n.string("ui.common.play"))
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Color.accentColor, in: Capsule())
-                .contentShape(Capsule())
-            }
-
-            Button {
-                showsLyrics = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "quote.bubble")
-                        .accessibilityHidden(true)
-                    Text("ui.song.credits.view_lyrics")
-                }
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Color(uiColor: .systemGray5), in: Capsule())
-                .contentShape(Capsule())
-            }
-        }
-        .font(.subheadline.weight(.semibold))
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var wikiSections: some View {
-        if let wiki, !wiki.isEmpty {
-            SongWikiSections(wiki: wiki)
-        }
-        switch wikiPhase {
-        case .loading:
-            if wiki?.isEmpty != false {
-                Section { ProgressView("ui.song.wiki.loading") }
-            }
-        case .loaded:
-            if wiki?.isEmpty != false {
-                ContentUnavailableView(
-                    "ui.song.wiki.empty",
-                    systemImage: "book",
-                    description: Text("ui.song.wiki.empty.message")
+    private var lyricsRowSection: some View {
+        Section {
+            NavigationLink {
+                SongLyricsReaderView(
+                    song: song,
+                    lyrics: parsedLyrics,
+                    isPureMusic: lyricPayload?.isPureMusic == true,
+                    isLoading: isLoadingLyrics
                 )
-                .listRowBackground(Color.clear)
+            } label: {
+                Label("ui.song.credits.view_lyrics", systemImage: "quote.bubble")
+                    .font(.body)
             }
-        case .failed(let message):
-            ContentUnavailableView {
-                Label("ui.song.wiki.refresh_failed", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("ui.common.retry") { wikiRevision += 1 }
-            }
-            .listRowBackground(Color.clear)
         }
     }
 
     @ViewBuilder
     private var creditsSections: some View {
-        let sections = creditSections
-        if sections.isEmpty {
-            if isLoadingLyrics || wikiPhase == .loading {
-                Section { ProgressView("ui.song.loading") }
-            } else {
-                ContentUnavailableView("ui.song.credits.empty", systemImage: "person.2")
-                    .listRowBackground(Color.clear)
-            }
-        }
-        ForEach(sections) { section in
+        ForEach(creditSections) { section in
             Section {
                 ForEach(section.people) { person in
                     SongCreditRowView(person: person)
@@ -349,7 +219,6 @@ struct SongDetailView: View {
         } label: {
             MusicToolbarSymbol(systemName: "ellipsis")
         }
-        .tint(.primary)
         .accessibilityLabel("ui.common.more")
     }
 
@@ -389,39 +258,21 @@ struct SongDetailView: View {
         )
     }
 
-    private func loadWiki() async {
-        let request = UUID()
-        wikiRequest = request
-        wikiPhase = .loading
-        do {
-            let result = try await api.songWiki(id: song.id)
-            guard !Task.isCancelled, wikiRequest == request else { return }
-            wiki = result
-            wikiPhase = .loaded
-        } catch {
-            guard !Task.isCancelled, wikiRequest == request else { return }
-            wikiPhase = .failed(error.localizedDescription)
-        }
-    }
-
-    private func loadMetadata() async {
-        let request = UUID()
-        metadataRequest = request
+    private func loadAllData() async {
         let currentSongID = song.id
         isLoadingLyrics = true
 
         async let detailTask: Song? = try? api.songDetails(ids: [currentSongID]).first
         async let lyricsTask: NeteaseLyricPayload? = try? api.neteaseLyrics(id: currentSongID)
+        async let wikiTask: SongWiki? = try? api.songWiki(id: currentSongID)
 
-        let detailedSong = await detailTask
-        guard !Task.isCancelled, metadataRequest == request else { return }
-        if let detailedSong {
+        if let detailedSong = await detailTask {
+            guard !Task.isCancelled else { return }
             song = detailedSong
         }
 
-        let loadedPayload = await lyricsTask
-        guard !Task.isCancelled, metadataRequest == request else { return }
-        if let loadedPayload {
+        if let loadedPayload = await lyricsTask {
+            guard !Task.isCancelled else { return }
             lyricPayload = loadedPayload
             parsedLyrics = LyricParser.parse(
                 yrc: loadedPayload.yrc ?? "",
@@ -434,10 +285,15 @@ struct SongDetailView: View {
         }
         isLoadingLyrics = false
 
-        await loadArtistAvatars(request: request)
+        if let loadedWiki = await wikiTask {
+            guard !Task.isCancelled else { return }
+            wiki = loadedWiki
+        }
+
+        await loadArtistAvatars()
     }
 
-    private func loadArtistAvatars(request: UUID) async {
+    private func loadArtistAvatars() async {
         let artistsNeedingAvatar = song.artists
             .filter { $0.id > 0 && $0.artworkURL == nil && artistAvatars[$0.id] == nil }
             .prefix(5)
@@ -445,13 +301,13 @@ struct SongDetailView: View {
 
         await withTaskGroup(of: (Int, URL?).self) { group in
             for artist in artistsNeedingAvatar {
-                group.addTask { @MainActor in
+                group.addTask {
                     let headInfo = try? await api.artistHeadInfo(id: artist.id)
-                    return (artist.id, headInfo?.avatarURL)
+                    return await MainActor.run { (artist.id, headInfo?.avatarURL) }
                 }
             }
             for await (artistID, url) in group {
-                guard !Task.isCancelled, metadataRequest == request else { return }
+                guard !Task.isCancelled else { return }
                 if let url {
                     artistAvatars[artistID] = url
                 }

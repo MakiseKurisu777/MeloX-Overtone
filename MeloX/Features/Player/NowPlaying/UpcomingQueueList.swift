@@ -11,6 +11,7 @@ struct UpcomingQueueList: UIViewRepresentable {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     let entries: [UpcomingQueueEntry]
+    let revision: UInt64
     let headerInset: CGFloat
     let indicatorInset: CGFloat
     let onScroll: (CGFloat) -> Void
@@ -39,8 +40,10 @@ struct UpcomingQueueList: UIViewRepresentable {
         let coordinator = context.coordinator
         let previous = coordinator.parent
         coordinator.parent = self
-        list.verticalScrollIndicatorInsets.top = indicatorInset
-        if entries != previous.entries || locale != previous.locale || headerInset != previous.headerInset {
+        if indicatorInset != previous.indicatorInset {
+            list.verticalScrollIndicatorInsets.top = indicatorInset
+        }
+        if (revision != previous.revision && entries != previous.entries) || locale != previous.locale || headerInset != previous.headerInset {
             coordinator.refreshEntries()
         }
     }

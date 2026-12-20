@@ -70,6 +70,17 @@ struct PlaybackQueue {
         shuffledOrder
     }
 
+    #if CLARIA_PAD18
+    func firstUpcomingIndex(wraps: Bool) -> Int? {
+        guard songs.count > 1 else { return nil }
+        let position = isShuffled ? shuffledPosition : currentIndex
+        let next = position + 1
+        guard next < songs.count || wraps else { return nil }
+        let index = next < songs.count ? next : 0
+        return isShuffled ? shuffledOrder[index] : index
+    }
+    #endif
+
     func upcomingIndices(wraps: Bool) -> [Int] {
         guard !songs.isEmpty else { return [] }
         let order = isShuffled

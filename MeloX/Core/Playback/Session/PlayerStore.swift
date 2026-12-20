@@ -31,6 +31,7 @@ private struct ListenTogetherSavedPlaybackOptions {
 @MainActor
 @Observable
 final class PlayerStore {
+    @ObservationIgnored private let lyricCursor = LyricPlaybackCursor()
     private static let beatAnalysisLogger = Logger(
         subsystem:
             Bundle.main.bundleIdentifier
@@ -47,12 +48,10 @@ final class PlayerStore {
     private(set) var playbackIssue: PlaybackIssue?
     private(set) var volume: Double = 1
     private(set) var isListenTogetherSessionActive = false
-    private(set) var isHeartModeActive = false
-    private var roamingSession: UUID?
-    @ObservationIgnored private var pendingRoamingAdvance: UUID?
-    @ObservationIgnored private var roamingPage: Task<Void, Error>?
-    var isPrivateRoaming: Bool { roamingSession != nil }
-
+    @ObservationIgnored private var beforeHeart: (queue: PlaybackQueue, time: TimeInterval, mode: RepeatMode, source: Int?)?
+    private(set) var isHeartModeActive = false {
+        didSet { if !isHeartModeActive { beforeHeart = nil } }
+    }
     private(set) var repeatMode: RepeatMode = .off
     private(set) var isAutoplayEnabled = false
     private(set) var isAutoMixEnabled = false
@@ -88,7 +87,10 @@ final class PlayerStore {
         return effectivePlaybackQuality.map { [$0] } ?? []
     }
 
-    private var playbackQueue = PlaybackQueue()
+    private(set) var queueRevision: UInt64 = 0
+    private var playbackQueue = PlaybackQueue() {
+        didSet { queueRevision &+= 1 }
+    }
 
     var queue: [Song] { playbackQueue.songs }
     var currentIndex: Int { playbackQueue.currentIndex }
@@ -98,7 +100,7 @@ final class PlayerStore {
     }
     var upcomingQueueIndices: [Int] {
         playbackQueue.upcomingIndices(
-            wraps: repeatMode == .all && !isPrivateRoaming
+            wraps: repeatMode == .all
         )
     }
     var queueModeBadgeSystemImage: String? {
@@ -133,7 +135,7 @@ final class PlayerStore {
         autoMixTransitionProgress != nil
     }
     var canPlayNext: Bool {
-        isPrivateRoaming || isAutoplayEnabled
+        isAutoplayEnabled
             || (
                 queue.count > 1
                     && playbackQueue.canMove(
@@ -247,9 +249,6 @@ final class PlayerStore {
     private var playbackRecoveryAttempts = 0
 
     @ObservationIgnored
-    private var playbackRoute = MusicPlaybackRoute()
-
-    @ObservationIgnored
     private var currentPlaybackSource: PlaybackSource?
 
     @ObservationIgnored
@@ -353,21 +352,25 @@ final class PlayerStore {
             return false
         }
 
+        let restored = snapshot.queue.filter { $0.musicSource == nil }
+        guard !restored.isEmpty else { return false }
+        let index = snapshot.queue.prefix(max(0, snapshot.currentIndex)).filter { $0.musicSource == nil }.count
         playbackQueue.restore(
-            songs: snapshot.queue,
-            currentIndex: snapshot.currentIndex,
+            songs: restored,
+            currentIndex: min(index, restored.count - 1),
             isShuffled: snapshot.isShuffled,
-            shuffledOrder: snapshot.shuffledOrder,
+            shuffledOrder: restored.count == snapshot.queue.count ? snapshot.shuffledOrder : [],
             albumTrackCount: snapshot.albumTrackCount ?? 0
         )
         currentSong = playbackQueue.currentSong
         duration = TimeInterval(currentSong?.durationMS ?? 0) / 1_000
-        progress = clampedPlaybackPosition(snapshot.progress)
+        let sameTrack = snapshot.queue.indices.contains(snapshot.currentIndex)
+            && snapshot.queue[snapshot.currentIndex].id == currentSong?.id
+        progress = sameTrack ? clampedPlaybackPosition(snapshot.progress) : 0
         reanchorPlaybackTimeline(to: progress, rate: 0)
         repeatMode = RepeatMode(rawValue: snapshot.repeatMode) ?? .off
         volume = min(max(snapshot.volume, 0), 1)
         historySourceID = snapshot.historySourceID
-        roamingSession = snapshot.privateRoamingEnabled == true && !settings.cookie.isEmpty ? UUID() : nil
         isHeartModeActive = snapshot.heartModeEnabled ?? false
         isAutoplayEnabled = snapshot.autoplayEnabled ?? false
         isAutoMixEnabled = snapshot.autoMixEnabled ?? false
@@ -398,7 +401,6 @@ final class PlayerStore {
         }
         isAutoplayEnabled = false
         isAutoMixEnabled = false
-        endPrivateRoaming()
         isHeartModeActive = false
         cancelAutoMixPreparation()
         updateQueueModeIndicator()
@@ -438,7 +440,6 @@ final class PlayerStore {
             return
         }
 
-        endPrivateRoaming()
         isHeartModeActive = false
         if adoptsRoomPlayMode, !listenTogetherPlayModeTouched {
             applyListenTogetherPlayMode(playMode)
@@ -557,7 +558,6 @@ final class PlayerStore {
     ) async {
         let formerQueueIDs = listenTogetherDisplaySongIDs
         recordCurrentPlayback()
-        if songs != nil || !queue.contains(where: { $0.id == song.id }) { endPrivateRoaming() }
         isHeartModeActive = false
         if let songs, !songs.isEmpty {
             let index = songs.firstIndex(where: { $0.id == song.id }) ?? 0
@@ -594,56 +594,22 @@ final class PlayerStore {
         )
     }
 
-    func startPrivateRoaming(with songs: [Song]) async {
-        var seen = Set<Int>()
-        await replaceQueueAndPlay(
-            songs.filter { seen.insert($0.id).inserted }, sourceID: nil,
-            activatesHeartMode: false, privateRoaming: true,
-            shuffled: false, donatesMediaSuggestion: true
-        )
-    }
-
-    private func endPrivateRoaming() {
-        roamingPage?.cancel()
-        roamingPage = nil
-        roamingSession = nil
-    }
-
-    func loadRoamingPage() async throws {
-        guard let session = roamingSession else { return }
-        if let roamingPage { return try await roamingPage.value }
-        let cookie = settings.cookie
-        guard !cookie.isEmpty else { throw APIError.notLoggedIn }
-        let task = Task { @MainActor in
-            defer { if roamingSession == session { roamingPage = nil } }
-            // The radio endpoint serves small batches and can repeat the previous batch.
-            for _ in 0..<3 {
-                let batch = try await api.personalFM()
-                try Task.checkCancellation()
-                guard roamingSession == session, cookie == settings.cookie else { throw CancellationError() }
-                var known = Set(queue.map(\.id))
-                let newSongs = batch.filter { known.insert($0.id).inserted }
-                if !newSongs.isEmpty {
-                    playbackQueue.append(contentsOf: newSongs)
-                    persistSnapshot()
-                    return
-                }
-            }
-            throw APIError.server(statusCode: 200, message: L10n.string("ui.home.error.no_playable_recommendations"))
-        }
-        roamingPage = task
-        try await task.value
-    }
-
     func playHeartMode(
         playlistID: Int,
         seedSongID: Int
     ) async throws {
+        guard !isListenTogetherSessionActive else { throw CancellationError() }
+        let requestGeneration = loadGeneration
         let songs = try await api.intelligenceModeSongs(
             seedSongID: seedSongID,
             playlistID: playlistID
         )
         try Task.checkCancellation()
+        guard requestGeneration == loadGeneration, !isListenTogetherSessionActive else { throw CancellationError() }
+        guard !songs.isEmpty else { throw APIError.invalidResponse }
+        if !isHeartModeActive, playbackQueue.currentSong != nil {
+            beforeHeart = (playbackQueue, estimatedProgress(), repeatMode, historySourceID)
+        }
         await replaceQueueAndPlay(
             songs,
             sourceID: playlistID,
@@ -651,17 +617,25 @@ final class PlayerStore {
         )
     }
 
-    func disableHeartMode() {
-        guard isHeartModeActive else { return }
+    func disableHeartMode() async {
+        guard isHeartModeActive, !isListenTogetherSessionActive else { return }
+        let saved = beforeHeart
         isHeartModeActive = false
-        persistSnapshot()
+        guard let saved else { persistSnapshot(); return }
+        let resume = isPlaying || (isLoading && currentLoadShouldAutoplay)
+        recordCurrentPlayback()
+        playbackQueue = saved.queue
+        historySourceID = saved.source
+        repeatMode = saved.mode
+        hasRecordedCurrentStart = false
+        updateQueueModeIndicator()
+        await loadCurrentSong(autoplay: resume, startAt: saved.time)
     }
 
     private func replaceQueueAndPlay(
         _ songs: [Song],
         sourceID: Int?,
         activatesHeartMode: Bool,
-        privateRoaming: Bool = false,
         shuffled: Bool? = nil,
         donatesMediaSuggestion: Bool = false,
         isFullAlbum: Bool = false
@@ -677,14 +651,28 @@ final class PlayerStore {
             updateQueueModeIndicator(preferred: shuffled ? .shuffle : nil)
         }
         historySourceID = sourceID
-        endPrivateRoaming()
-        if privateRoaming && !isListenTogetherSessionActive { roamingSession = UUID() }
         isHeartModeActive = activatesHeartMode
         hasRecordedCurrentStart = false
         if donatesMediaSuggestion {
             mediaSuggestionLoadGeneration = loadGeneration + 1
         }
         await loadCurrentSong(autoplay: true, reportsToRoom: true, queueChanged: queueChanged)
+    }
+
+    func performWidgetAction(_ action: TransportAction) async {
+        switch action {
+        case .play:
+            _ = await playFromSystem()
+        case .pause:
+            if isPlaying || isWaitingToPlay { setLocalPlaybackIntent(false) }
+        case .previous, .next:
+            if currentSong == nil { await restore() }
+            if action == .next { await next() } else { await previous() }
+        case .back, .forward:
+            if currentSong == nil { await restore() }
+            guard currentSong != nil, duration > 0 else { return }
+            seek(to: estimatedProgress() + (action == .forward ? 15 : -15))
+        }
     }
 
     func togglePlayback() {
@@ -707,7 +695,7 @@ final class PlayerStore {
     }
 
     private func setLocalPlaybackIntent(_ shouldPlay: Bool) {
-        if !shouldPlay { pendingRoamingAdvance = nil }
+        let previousState = engine.state
         currentLoadShouldAutoplay = shouldPlay
         if shouldPlay {
             playbackIssue = nil
@@ -715,9 +703,10 @@ final class PlayerStore {
         } else {
             mediaSuggestionLoadGeneration = nil
             engine.pause()
-            persistSnapshot()
+            persistProgress()
         }
-        updateNowPlayingState()
+        // State transitions already publish through engine.onStateChanged.
+        if engine.state == previousState { updateNowPlayingState() }
         onListenTogetherTransport?(shouldPlay ? .play : .pause, currentSong?.id)
     }
 
@@ -812,29 +801,7 @@ final class PlayerStore {
 
     private func moveToNext(recordingCurrentPlayback: Bool) async {
         guard !queue.isEmpty else { return }
-        if isPrivateRoaming, unplayedQueueIndices.isEmpty {
-            let advance = UUID()
-            pendingRoamingAdvance = advance
-            defer { if pendingRoamingAdvance == advance { pendingRoamingAdvance = nil } }
-            let session = roamingSession
-            let generation = loadGeneration
-            let revision = seekRevision
-            let index = currentIndex
-            func isCurrentAdvance() -> Bool {
-                pendingRoamingAdvance == advance && session == roamingSession
-                    && generation == loadGeneration && index == currentIndex && revision == seekRevision
-            }
-            do { try await loadRoamingPage() }
-            catch is CancellationError { return }
-            catch {
-                if isCurrentAdvance(), let song = currentSong {
-                    if !recordingCurrentPlayback { stopAtQueueEnd() }
-                    playbackIssue = PlaybackIssue(song: song, error: error)
-                }
-                return
-            }
-            guard isCurrentAdvance() else { return }
-        } else if !playbackQueue.canMove(
+        if !playbackQueue.canMove(
             by: 1,
             wraps: repeatMode == .all
         ), isAutoplayEnabled {
@@ -952,7 +919,8 @@ final class PlayerStore {
         }
         updateNowPlayingState(
             forceNowPlayingLyrics: true,
-            forceLyricsLiveActivity: true
+            forceLyricsLiveActivity: true,
+            forcePlaybackAnchor: true
         )
         persistSnapshot()
     }
@@ -961,6 +929,7 @@ final class PlayerStore {
         guard let songID, currentSong?.id == songID else { return }
         nowPlayingLyricsSongID = songID
         nowPlayingLyrics = lyrics
+        ClariaWidgetPublisher.shared.refresh(self)
         updateNowPlayingLyricMetadata()
         updateLyricsLiveActivity()
         updateLyricsNotification()
@@ -1174,6 +1143,19 @@ final class PlayerStore {
         }
     }
 
+    func previewVolume(_ value: Double) {
+        volume = min(max(value, 0), 1)
+        applyVolumeControlMode()
+    }
+
+    #if CLARIA_PAD18
+    // Keep the persisted value stable until the gesture commits or rolls back.
+    func previewPadVolume(_ value: Double) {
+        guard settings.playerVolumeControlMode == .independent else { return }
+        engine.setVolume(min(max(value, 0), 1))
+    }
+    #endif
+
     func setVolume(_ value: Double) {
         volume = min(max(value, 0), 1)
         applyVolumeControlMode()
@@ -1290,16 +1272,13 @@ final class PlayerStore {
         autoplay: Bool,
         startAt: TimeInterval = 0,
         reportsToRoom: Bool = false,
-        queueChanged: Bool = false,
-        recoveringFrom: Error? = nil
+        queueChanged: Bool = false
     ) async {
         guard let song = playbackQueue.currentSong else { return }
         let formerSongID = currentSong?.id
         if song.id != formerSongID {
             playbackRecoveryAttempts = 0
         }
-        if recoveringFrom == nil { playbackRoute = MusicPlaybackRoute() }
-        let route = playbackRoute
         cancelAutoMixPreparation()
         loadGeneration += 1
         let generation = loadGeneration
@@ -1352,22 +1331,14 @@ final class PlayerStore {
         }
 
         do {
-            let routingSong = song.isrc == nil ? (cachedDetailedSong ?? song) : song
-            let source = try await route.resolve(
-                routingSong, api: api, recoveringFrom: recoveringFrom,
-                isCurrent: { generation == self.loadGeneration }
-            ) {
-                if let ref = song.musicSource {
-                    return try await MusicSourceLibrary.shared.resolve(ref)
-                } else if LocalMusicLibrary.identifiers.contains(song.id) {
-                    return try await LocalMusicLibrary.shared.source(for: song.id)
-                } else {
-                    return try await playbackSourceRetryingTransientFailure(
-                        for: song,
-                        cachedDetailedSong: cachedDetailedSong,
-                        generation: generation
-                    )
-                }
+            guard song.musicSource == nil else { throw APIError.invalidResponse }
+            let source: PlaybackSource
+            if LocalMusicLibrary.identifiers.contains(song.id) {
+                source = try await LocalMusicLibrary.shared.source(for: song.id)
+            } else {
+                source = try await playbackSourceRetryingTransientFailure(
+                    for: song, cachedDetailedSong: cachedDetailedSong, generation: generation
+                )
             }
             guard generation == loadGeneration, currentSong?.id == song.id else { return }
             isResolvingSource = false
@@ -1478,7 +1449,6 @@ final class PlayerStore {
 
         if let playbackError = error as? AudioPlaybackError,
            case .itemFailed = playbackError,
-           !playbackRoute.usedAlternative,
            currentSong?.musicSource == nil, currentSong?.id ?? 0 > 0,
            playbackRecoveryAttempts < 2,
            let currentSong {
@@ -1492,12 +1462,6 @@ final class PlayerStore {
                 autoplay: shouldAutoplay,
                 startAt: resumePosition
             )
-            return
-        }
-
-        if let playbackError = error as? AudioPlaybackError, case .itemFailed = playbackError,
-           let song = currentSong, playbackRoute.canRecover(song) {
-            await loadCurrentSong(autoplay: currentLoadShouldAutoplay, startAt: estimatedProgress(), recoveringFrom: error)
             return
         }
 
@@ -1531,10 +1495,6 @@ final class PlayerStore {
     }
 
     private func bindEngine() {
-        settings.airPlayLyricsLatency = engine.airPlayOutputLatency
-        engine.onAirPlayOutputLatencyChanged = { [weak self] latency in
-            self?.settings.airPlayLyricsLatency = latency
-        }
         engine.onStateChanged = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -1555,7 +1515,6 @@ final class PlayerStore {
                     self.isLoading = false
                 }
             case .playing:
-                self.settings.airPlayLyricsLatency = self.engine.airPlayOutputLatency
                 self.isPlaying = true
                 self.isLoading = false
                 self.currentLoadShouldAutoplay = true
@@ -1577,8 +1536,15 @@ final class PlayerStore {
         }
         engine.onDurationChanged = { [weak self] value in
             guard let self else { return }
+            #if CLARIA_PAD18
+            guard self.duration != value else { return }
+            #endif
             self.duration = value
+            #if CLARIA_PAD18
+            self.updateSystemPlayback(position: self.estimatedProgress())
+            #else
             self.updateNowPlayingState()
+            #endif
         }
         engine.onQueuedTrackStarted = { [weak self] context in
             self?.gaplessPreparation = nil
@@ -1646,6 +1612,11 @@ final class PlayerStore {
     private func handlePlaybackClockSample(
         _ sample: AudioPlaybackClockSample
     ) {
+        #if CLARIA_PAD18
+        let start = PadLog.now()
+        PadMonitor.count("tick")
+        defer { PadMonitor.cost("store",from:start) }
+        #endif
         let measuredProgress = clampedPlaybackPosition(
             sample.position
         )
@@ -1655,15 +1626,47 @@ final class PlayerStore {
             rate: sample.rate,
             at: sample.sampledAt
         )
+        #if CLARIA_PAD18
+        let publishStart=PadLog.now()
+        updateSystemPlayback(
+            position: measuredProgress,
+            rate: sample.rate,
+            at: sample.sampledAt,
+            forceAnchor: sample.origin == .seekCompleted
+        )
+        PadMonitor.cost("system",from:publishStart)
+        var stage=PadLog.now()
+        updateNowPlayingLyricMetadata()
+        PadMonitor.cost("lyric",from:stage)
+        stage=PadLog.now()
+        updateLyricsLiveActivity()
+        PadMonitor.cost("live",from:stage)
+        stage=PadLog.now()
+        updateLyricsNotification()
+        PadMonitor.cost("notify",from:stage)
+        #else
         updateNowPlayingLyricMetadata()
         updateLyricsLiveActivity()
         updateLyricsNotification()
+        #endif
         let second = Int(measuredProgress)
         if second != lastPersistedSecond {
             lastPersistedSecond = second
-            persistSnapshot()
+            #if CLARIA_PAD18
+            PadLog.event("second queue=\(queue.count) progress=\(second) duration=\(Int(duration))")
+            PadLog.measure("widgetCheck") { ClariaWidgetPublisher.shared.extendLyricsIfNeeded(self) }
+            #else
+            ClariaWidgetPublisher.shared.extendLyricsIfNeeded(self)
+            #endif
+            persistProgress()
         }
+        #if CLARIA_PAD18
+        stage=PadLog.now()
         prepareAutoMixIfNeeded()
+        PadMonitor.cost("prefetch",from:stage)
+        #else
+        prepareAutoMixIfNeeded()
+        #endif
     }
 
     private func bindAutoMixCoordinator() {
@@ -1723,20 +1726,49 @@ final class PlayerStore {
 
     private func updateNowPlayingState(
         forceNowPlayingLyrics: Bool = false,
-        forceLyricsLiveActivity: Bool = false
+        forceLyricsLiveActivity: Bool = false,
+        forcePlaybackAnchor: Bool = false
     ) {
+        #if CLARIA_PAD18
+        updateSystemPlayback(
+            position: forcePlaybackAnchor
+                ? progress
+                : engine.currentPlaybackTime.map(clampedPlaybackPosition) ?? estimatedProgress(),
+            forceAnchor: forcePlaybackAnchor
+        )
+        #endif
         updateNowPlayingLyricMetadata(
             force: forceNowPlayingLyrics
         )
         updateLyricsLiveActivity(force: forceLyricsLiveActivity)
         updateLyricsNotification()
+        #if !CLARIA_PAD18
         nowPlayingSession.updatePlayback(
             position: progress,
             duration: duration,
             isPlaying: isPlaying,
             isWaitingToPlay: isWaitingToPlay
         )
+        #endif
     }
+
+    #if CLARIA_PAD18
+    private func updateSystemPlayback(
+        position: TimeInterval,
+        rate: Double? = nil,
+        at date: Date = Date(),
+        forceAnchor: Bool = false
+    ) {
+        nowPlayingSession.updatePad18Playback(
+            position: position,
+            duration: duration,
+            rate: isPlaying ? (rate ?? Double(engine.currentPlaybackRate)) : 0,
+            isWaitingToPlay: isWaitingToPlay,
+            at: date,
+            forceAnchor: forceAnchor
+        )
+    }
+    #endif
 
     private func updateNowPlayingLyricMetadata(
         force: Bool = false
@@ -1744,10 +1776,10 @@ final class PlayerStore {
         guard let song = currentSong else { return }
         let lyrics = currentSongLyrics
         let advanceTime = settings.effectiveLyricsAdvanceTime(
-            for: lyrics
+            hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics)
         )
         let highlightedLyricID = settings.systemNowPlayingLyricsEnabled
-            ? LyricPlaybackTimeline.position(
+            ? lyricCursor.position(
                 at: estimatedProgress() + advanceTime,
                 in: lyrics
             ).highlightedLyricID
@@ -1790,8 +1822,8 @@ final class PlayerStore {
 
         let lyrics = currentSongLyrics
         let adjustedProgress = estimatedProgress()
-            + settings.effectiveLyricsAdvanceTime(for: lyrics)
-        let position = LyricPlaybackTimeline.position(
+            + settings.effectiveLyricsAdvanceTime(hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics))
+        let position = lyricCursor.position(
             at: adjustedProgress,
             in: lyrics
         )
@@ -1857,7 +1889,9 @@ final class PlayerStore {
             isPlaying: isPlaying,
             playbackPosition: estimatedProgress(),
             duration: duration,
-            staleDate: nil
+            staleDate: nil,
+            songTitle: song.name,
+            currentLyric: currentLyric?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         publishLyricsLiveActivity(
             .content(signature),
@@ -1874,11 +1908,30 @@ final class PlayerStore {
             playbackTime:
                 estimatedProgress()
                     + settings.effectiveLyricsAdvanceTime(
-                        for: lyrics
+                        hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics)
                     ),
             isPlaying: isPlaying,
             force: force
         )
+    }
+
+    // Reuse the player's timing correction. Keep only a short rolling window in the group.
+    func widgetLyrics(at position: Double) -> [WidgetLyric]? {
+        let lyrics = currentSongLyrics
+        guard !lyrics.isEmpty else { return nil }
+        let offset = settings.effectiveLyricsAdvanceTime(hasSyllableSyncedLyrics: lyricCursor.hasSyllables(in: lyrics))
+        var result: [WidgetLyric] = []
+        for line in lyrics {
+            let start = line.time - offset
+            if !start.isFinite || start < position - 16 { continue }
+            if start > position + 120 || result.count >= 42 { break }
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            if start <= position { result.removeAll(keepingCapacity: true) }
+            if let last = result.last, start - last.start < 0.75 { continue }
+            result.append(WidgetLyric(start: start, text: String(text.prefix(80))))
+        }
+        return result
     }
 
     private var currentSongLyrics: [LyricLine] {
@@ -1890,7 +1943,7 @@ final class PlayerStore {
     }
 
     private var shouldPresentLyricsLiveActivity: Bool {
-        isPlaying || (isLoading && currentLoadShouldAutoplay)
+        isPlaying || (isLoading && currentLoadShouldAutoplay) || lyricsLiveActivityController.keepsPausedSession
     }
 
     private func publishLyricsLiveActivity(
@@ -2022,6 +2075,11 @@ final class PlayerStore {
         downloads.recordPlayback(currentSong)
     }
 
+    private func persistProgress() {
+        guard let song = currentSong else { return }
+        persistence.savePosition(songID: song.id, index: currentIndex, progress: progress)
+    }
+
     private func persistSnapshot() {
         guard !queue.isEmpty else {
             persistence.clear()
@@ -2039,7 +2097,6 @@ final class PlayerStore {
                 volume: volume,
                 historySourceID: historySourceID,
                 heartModeEnabled: isHeartModeActive,
-                privateRoamingEnabled: isPrivateRoaming,
                 autoplayEnabled: isAutoplayEnabled,
                 autoMixEnabled: isAutoMixEnabled,
                 queueModeIndicator: queueModeIndicator?.rawValue
@@ -2088,7 +2145,7 @@ final class PlayerStore {
     }
 
     private func appendAutoplayRecommendationsIfNeeded() async {
-        guard isAutoplayEnabled, !isPrivateRoaming,
+        guard isAutoplayEnabled,
               !isLoadingAutoplayRecommendations,
               playbackQueue.upcomingIndices(wraps: false).isEmpty,
               let currentSong, currentSong.id > 0,
@@ -2103,7 +2160,7 @@ final class PlayerStore {
             let recommendations = try await api.similarSongs(
                 id: currentSong.id
             )
-            guard isAutoplayEnabled, !isPrivateRoaming, self.currentSong?.id == currentSong.id,
+            guard isAutoplayEnabled, self.currentSong?.id == currentSong.id,
                   playbackQueue.upcomingIndices(wraps: false).isEmpty else { return }
             let existingSongIDs = Set(queue.map(\.id))
             let newSongs = recommendations.filter {
@@ -2130,11 +2187,15 @@ final class PlayerStore {
 
     private func prepareAutoMixIfNeeded() {
         guard isPlaying, !isListenTogetherSessionActive, repeatMode != .one else { return }
+        #if CLARIA_PAD18
+        let nextSong = playbackQueue.firstUpcomingIndex(wraps: repeatMode == .all).map { queue[$0] }
+        #else
         let nextSong = upcomingQueueIndices.first.flatMap {
             queue.indices.contains($0)
                 ? queue[$0]
                 : nil
         }
+        #endif
         if let nextSong, nextSong.id > 0, prefetchedSongID != nextSong.id, !api.isCellularData,
            !nextSong.isPodcastProgram, !downloads.contains(songID: nextSong.id) {
             sourcePrefetch?.cancel()
@@ -2160,7 +2221,7 @@ final class PlayerStore {
                 }
                 guard !Task.isCancelled, !shouldMixNextTransition, !isListenTogetherSessionActive,
                       repeatMode != .one, self.currentSong?.id == currentSong.id,
-                      upcomingQueueIndices.first.map({ queue[$0].id }) == nextSong.id else { return }
+                      upcomingQueueIndices.first.map({ self.queue[$0].id }) == nextSong.id else { return }
                 await engine.enqueue(PreparedAutoMixContext(
                     outgoingSongID: currentSong.id, incomingSong: nextSong,
                     source: source, sourceIsDownloaded: local != nil
@@ -2229,7 +2290,6 @@ final class PlayerStore {
             generation: generation
         )
         resetBeatAnalysis()
-        playbackRoute = MusicPlaybackRoute()
         currentPlaybackSource = context.source
         effectivePlaybackQuality = context.source.quality
         isUsingDownloadedSource =

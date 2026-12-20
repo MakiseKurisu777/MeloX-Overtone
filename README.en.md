@@ -1,3 +1,10 @@
+> [!NOTE]
+> **Claria Pad18 fork (public derivative)**
+> This repository is a public fork of [AritxOnly/MeloX-Overtone](https://github.com/AritxOnly/MeloX-Overtone), focused on an iPadOS 18.7.2-style Now Playing layout, lyrics, comments and transitions.
+> - Download the unsigned IPA: [Releases](https://github.com/MakiseKurisu777/MeloX-Overtone/releases)
+> - Build notes, highlights and full disclaimer: [CLARIA_PAD18.md](CLARIA_PAD18.md)
+> - Unofficial project; not affiliated with, sponsored by, or authorized by Apple or NetEase Cloud Music. For learning and research only. Delete downloaded copies within 24 hours. Sign the IPA yourself before installation.
+
 # MeloX-Overtone
 
 [简体中文](README.md) | [English](README.en.md)
@@ -306,7 +313,7 @@ MeloX uses a fixed 32-second window and an FP16 Core ML ML Program. MeloX perfor
 ## Requirements
 
 - Xcode 27.1 or later
-- iOS / iPadOS 26.0 or later
+- iOS / iPadOS 18.0 or later (Liquid Glass on 26)
 - macOS 15.0 or later
 - watchOS 10.0 or later (the watch app remains under development)
 - Swift 5

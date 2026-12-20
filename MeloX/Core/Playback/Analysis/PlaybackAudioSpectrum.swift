@@ -20,6 +20,18 @@ nonisolated struct PlaybackAudioSpectrumSnapshot:
 }
 
 nonisolated final class SharedPlaybackAudioSpectrum: Sendable {
+    #if CLARIA_PAD18
+    // Readers already poll on their visual timelines. Each read renews a short
+    // lease on this deck only. No view registry or lock in the mixer tap.
+    private let rowUntil = Atomic<UInt64>(0)
+    private let backdropUntil = Atomic<UInt64>(0)
+    private let lease: UInt64 = 200_000_000
+
+    func demand(at now: UInt64) -> (row: Bool, backdrop: Bool) {
+        (rowUntil.load(ordering: .relaxed) > now,
+         backdropUntil.load(ordering: .relaxed) > now)
+    }
+    #endif
     private let revision = Atomic<UInt64>(0)
     private let lowAndMid = Atomic<UInt64>(0)
     private let highAndOverall = Atomic<UInt64>(0)
@@ -39,6 +51,10 @@ nonisolated final class SharedPlaybackAudioSpectrum: Sendable {
     }
 
     func currentRowLevels() -> SIMD8<Float>? {
+        #if CLARIA_PAD18
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard rowUntil.exchange(now &+ lease, ordering: .relaxed) > now else { return nil }
+        #endif
         let timestamp = rowUpdateTime.load(ordering: .acquiring)
         guard timestamp != 0, DispatchTime.now().uptimeNanoseconds - timestamp < 500_000_000 else { return nil }
         let packed = rowLevels.load(ordering: .relaxed)
@@ -66,6 +82,10 @@ nonisolated final class SharedPlaybackAudioSpectrum: Sendable {
     }
 
     func snapshot() -> PlaybackAudioSpectrumSnapshot {
+        #if CLARIA_PAD18
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard backdropUntil.exchange(now &+ lease, ordering: .relaxed) > now else { return .zero }
+        #endif
         while true {
             let startingRevision = revision.load(ordering: .acquiring)
             guard startingRevision.isMultiple(of: 2) else { continue }
@@ -110,6 +130,10 @@ nonisolated final class PlaybackAudioSpectrumAnalyzer {
     private static let historyWeights = SIMD4<Float>(0.1, 0.2, 0.3, 0.4)
 
     private let sharedSpectrum: SharedPlaybackAudioSpectrum
+    #if CLARIA_PAD18
+    private var wasActive = false
+    private var wasBackdropActive = false
+    #endif
     private var sampleRate = 0.0
     private var channelCount = 0
     private var coefficients = SIMD4<Float>.zero
@@ -184,6 +208,33 @@ nonisolated final class PlaybackAudioSpectrumAnalyzer {
             return
         }
 
+        #if CLARIA_PAD18
+        let start = DispatchTime.now().uptimeNanoseconds
+        let demand = sharedSpectrum.demand(at: start)
+        let record = PadLog.active.load(ordering:.relaxed)
+        defer {
+            if record {
+                if demand.row || demand.backdrop {
+                    PadLog.pcm.wrappingAdd(1,ordering:.relaxed)
+                    PadLog.elapsed.wrappingAdd(Int((DispatchTime.now().uptimeNanoseconds &- start)/1000),ordering:.relaxed)
+                } else {
+                    PadLog.skipped.wrappingAdd(1,ordering:.relaxed)
+                }
+            }
+        }
+        guard demand.row || demand.backdrop else {
+            if wasActive {
+                reset()
+                sharedSpectrum.publishRowLevels(.zero)
+                wasActive = false
+                wasBackdropActive = false
+            }
+            return
+        }
+        if !demand.backdrop && wasBackdropActive { reset() }
+        wasActive = true
+        wasBackdropActive = demand.backdrop
+        #endif
         let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
         var energy = BandEnergy()
         var analyzedSampleCount = 0
@@ -226,7 +277,12 @@ nonisolated final class PlaybackAudioSpectrumAnalyzer {
         guard analyzedSampleCount > 0 else { return }
         let divisor = Double(analyzedSampleCount)
         let duration = Double(frameCount) / sampleRate
+        #if CLARIA_PAD18
+        if demand.row { updateRowLevels(energy: energy, samples: divisor, duration: duration) }
+        guard demand.backdrop else { return }
+        #else
         updateRowLevels(energy: energy, samples: divisor, duration: duration)
+        #endif
         let rawBands = SIMD3<Float>(
             Self.normalizedPower(sqrt(energy.backdrop.x / divisor)),
             Self.normalizedPower(sqrt(energy.backdrop.y / divisor)),
@@ -367,6 +423,9 @@ nonisolated final class PlaybackAudioSpectrumAnalyzer {
     }
 
     private static func smootherstep(_ value: SIMD3<Float>) -> SIMD3<Float> {
-        value * value * value * (value * (value * 6 - 15) + 10)
+        let cubic = value * value * value
+        let inner = value * Float(6) - Float(15)
+        let factor = value * inner + Float(10)
+        return cubic * factor
     }
 }

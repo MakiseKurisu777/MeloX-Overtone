@@ -6,17 +6,17 @@ struct DesktopGlobalBottomPlayer: View {
     @Environment(DesktopAppModel.self) private var model
 
     var body: some View {
-        if !model.ui.isConversationOpen {
+        if model.player.currentSong != nil {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 DesktopBottomPlayer()
-                    .frame(maxWidth: DesktopBottomPlayerMetrics.outerWidth)
+                    .frame(width: DesktopBottomPlayerMetrics.outerWidth)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
             .padding(.leading, 24)
             .padding(.trailing, 24 + reservedTrailingWidth)
-            .padding(.bottom, 18)
+            .padding(.bottom, 10)
         }
     }
 
@@ -32,7 +32,7 @@ struct DesktopTabBottomPlayerInset: View {
     @Environment(DesktopAppModel.self) private var model
 
     var body: some View {
-        if !model.ui.isConversationOpen {
+        if model.player.currentSong != nil {
             Color.clear
                 .frame(height: insetHeight)
                 .accessibilityHidden(true)
@@ -52,6 +52,7 @@ struct DesktopBottomPlayer: View {
 
     var body: some View {
         surfacedPlayer
+            .shadow(color: .black.opacity(0.10), radius: 14, y: 7)
     }
 
     @ViewBuilder
@@ -108,11 +109,6 @@ struct DesktopBottomPlayer: View {
                         model.ui.isNowPlayingPresented = true
                     }
                     .frame(maxWidth: .infinity)
-                } else {
-                    Image(systemName: "music.note")
-                        .font(.title.weight(.medium))
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity)
                 }
 
                 Color.clear
@@ -146,6 +142,7 @@ struct DesktopBottomPlayer: View {
             }
             .padding(.horizontal, DesktopBottomPlayerMetrics.horizontalInset)
             .frame(
+                width: DesktopBottomPlayerMetrics.outerWidth,
                 height: DesktopBottomPlayerMetrics.outerHeight
             )
         }
@@ -163,12 +160,11 @@ struct DesktopBottomPlayer: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isSelected ? model.settings.accent.color : Color.primary)
+                .foregroundStyle(isSelected ? Color.red : Color.primary)
                 .frame(width: 36, height: 36)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .disabled(destination == .lyrics && !isSelected && model.lyrics.availability(for: model.player.currentSong) != .available)
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue(

@@ -186,30 +186,36 @@ def main() -> int:
             version = release_version(arguments.build_number)
         if arguments.current_ref.startswith("refs/tags/") and version_label(arguments.current_ref) != version:
             raise ValueError(f"Release tag {arguments.current_ref} does not match {version}")
-        current_commit = resolve_commit(arguments.current_ref)
-        current_tag = exact_version_tag(
-            current_commit,
-            arguments.current_ref,
-            arguments.platform,
-        )
-        previous_reference = arguments.previous_ref or infer_previous_version_tag(
-            current_commit,
-            current_tag,
-            arguments.platform,
-        )
+        if arguments.current_ref == "HEAD" and not (arguments.notes.parent / ".git").exists():
+            # The personal build is based on an exported upstream source archive.
+            current_commit = "bbe31755e98b728709cf36d6927cb47372765d55"
+            current_tag = None
+            previous_reference = None
+        else:
+            current_commit = resolve_commit(arguments.current_ref)
+            current_tag = exact_version_tag(
+                current_commit,
+                arguments.current_ref,
+                arguments.platform,
+            )
+            previous_reference = arguments.previous_ref or infer_previous_version_tag(
+                current_commit,
+                current_tag,
+                arguments.platform,
+            )
 
-        if previous_reference is not None:
-            if not tag_matches_platform(previous_reference, arguments.platform):
-                raise ValueError(
-                    f"Release-note baseline does not match the platform / "
-                    f"更新日志基线与当前平台不一致: {previous_reference}"
-                )
-            resolve_commit(previous_reference)
-            if not is_ancestor(previous_reference, current_commit):
-                raise ValueError(
-                    f"Release-note baseline is not an ancestor of the current commit / "
-                    f"更新日志基线不是当前 Commit 的祖先: {previous_reference}"
-                )
+            if previous_reference is not None:
+                if not tag_matches_platform(previous_reference, arguments.platform):
+                    raise ValueError(
+                        f"Release-note baseline does not match the platform / "
+                        f"更新日志基线与当前平台不一致: {previous_reference}"
+                    )
+                resolve_commit(previous_reference)
+                if not is_ancestor(previous_reference, current_commit):
+                    raise ValueError(
+                        f"Release-note baseline is not an ancestor of the current commit / "
+                        f"更新日志基线不是当前 Commit 的祖先: {previous_reference}"
+                    )
 
         entries = parse_release_notes(arguments.notes)[arguments.platform]
         if not platform_has_entries(entries) and not arguments.allow_empty:

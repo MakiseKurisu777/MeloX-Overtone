@@ -26,9 +26,8 @@ struct LyricAttributedText {
     }
 
     var text: Text {
-        #if os(macOS)
-        if #unavailable(macOS 26) {
-            // macOS 15 supports nonlocalized Text concatenation, but cannot
+        if #unavailable(iOS 26, macOS 26) {
+            // iOS 18 and macOS 15 support nonlocalized Text concatenation, but cannot
             // pass attributed-string keys to TextRenderer yet.
             return content.runs.reduce(Text(verbatim: "")) { result, run in
                 var fragment = Text(verbatim: String(content[run.range].characters))
@@ -41,7 +40,6 @@ struct LyricAttributedText {
                 return result + fragment
             }
         }
-        #endif
         return Text(content)
     }
 }

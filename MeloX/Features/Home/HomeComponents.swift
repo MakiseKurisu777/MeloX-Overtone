@@ -1,7 +1,13 @@
 import SwiftUI
 
 extension MusicShelfLayout {
-    var homeInset: CGFloat { max(horizontalPadding, 20) }
+    var homeInset: CGFloat {
+        #if CLARIA_PAD18
+        horizontalPadding
+        #else
+        max(horizontalPadding, 20)
+        #endif
+    }
     var homeCoverSize: CGFloat {
         isWide ? artworkSize(compact: 160) : containerWidth * 0.4
     }
@@ -13,58 +19,59 @@ struct HomeEditorialCard: View {
     let artworkURL: URL?
     let detail: String
 
-    private var aspectRatio: CGFloat { layout.isWide ? 1.2 : 3.0 / 4 }
+    #if CLARIA_PAD18
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var ratio: CGFloat { typeSize.isAccessibilitySize ? 1 : (layout.containerWidth > 540 ? 1.68 : 1.22) }
+    #else
+    var ratio: CGFloat { 0.78 }
+    #endif
 
     var body: some View {
-        Rectangle()
-            .fill(LinearGradient(colors: action.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-            .aspectRatio(aspectRatio, contentMode: .fit)
+        LinearGradient(colors: action.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            .aspectRatio(ratio, contentMode: .fit)
             .overlay {
                 if let artworkURL {
-                    ArtworkImage(url: artworkURL, cornerRadius: 0, aspectRatio: aspectRatio)
+                    ArtworkImage(url: artworkURL, cornerRadius: 0, aspectRatio: ratio)
                 } else {
-                    RadialGradient(colors: [.white.opacity(0.32), .clear], center: .trailing,
-                                   startRadius: 0, endRadius: 180)
+                    Image(systemName: action.systemImage)
+                        .font(.system(size: 46, weight: .medium))
+                        .opacity(0.75).offset(y: -22)
                 }
             }
             .overlay {
-                LinearGradient(stops: [.init(color: .clear, location: 0.35),
-                                       .init(color: .black.opacity(0.78), location: 1)],
+                LinearGradient(colors: [.clear, .black.opacity(0.04), .black.opacity(0.86)],
                                startPoint: .top, endPoint: .bottom)
             }
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: action.systemImage)
-                    .font(.headline.weight(.semibold))
-                    .padding(14)
-                    .accessibilityHidden(true)
-            }
-            .overlay {
-                if artworkURL == nil {
-                    Text(action.title)
-                        .font(layout.isWide ? .title2.bold() : .largeTitle.bold())
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                }
-            }
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(action.eyebrow)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.8))
-                    if artworkURL != nil {
-                        Text(action.title).font(.title2.bold())
+                HStack(spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(action == .privateRadar ? "雷达歌单" : action.title).font(.headline)
+                        #if CLARIA_PAD18
+                        if !typeSize.isAccessibilitySize, !detail.isEmpty, detail != action.title {
+                            Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                        }
+                        #else
+                        Text(detail).font(.caption).foregroundStyle(.white.opacity(0.82))
+                        #endif
                     }
-                    Text(detail)
-                        .font(.subheadline)
-                        .lineLimit(layout.isWide ? 2 : 3)
+                    #if CLARIA_PAD18
+                    .lineLimit(2)
+                    #else
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    #endif
+                    Spacer(minLength: 0)
+                    Image(systemName: action == .heartMode ? "play.fill" : "chevron.right")
+                        .font(.caption.bold())
                 }
+                #if CLARIA_PAD18
                 .padding(16)
+                #else
+                .padding(11)
+                #endif
             }
             .foregroundStyle(.white)
-            .clipShape(.rect(cornerRadius: 16))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(action.title)
-            .accessibilityValue(detail)
+            .clipShape(.rect(cornerRadius: 12, style: .continuous))
+            .accessibilityElement(children: .combine)
     }
 }
 

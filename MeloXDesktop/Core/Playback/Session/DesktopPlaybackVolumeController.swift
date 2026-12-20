@@ -1,4 +1,3 @@
-import Foundation
 import Observation
 
 @MainActor
@@ -9,18 +8,6 @@ final class DesktopPlaybackVolumeController {
 
     @ObservationIgnored
     private let player: PlayerStore
-
-    private(set) var bluetoothOutput = DesktopSystemVolumeController.bluetoothOutput()
-    @ObservationIgnored private var outputObserver: NSObjectProtocol?
-
-    var bluetoothSymbol: String? {
-        guard let device = bluetoothOutput else { return nil }
-        let type = settings.bluetoothDeviceMappings[device.id]?.type ?? .inferred(from: device.name)
-        switch type.icon {
-        case .bluetooth: return "hifispeaker"
-        case .symbol(let name): return name
-        }
-    }
 
     private(set) var systemVolume: Double
 
@@ -58,9 +45,6 @@ final class DesktopPlaybackVolumeController {
         lastAudibleIndependentVolume = player.volume > 0.001
             ? player.volume
             : 0.8
-        outputObserver = NotificationCenter.default.addObserver(forName: .desktopOutputChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.bluetoothOutput = DesktopSystemVolumeController.bluetoothOutput() }
-        }
         systemVolumeObservation = nil
 
         systemVolumeObservation = DesktopSystemVolumeController.observeVolume {
@@ -70,10 +54,6 @@ final class DesktopPlaybackVolumeController {
                 self?.updateSystemVolume(volume)
             }
         }
-    }
-
-    deinit {
-        if let outputObserver { NotificationCenter.default.removeObserver(outputObserver) }
     }
 
     func setVolume(_ value: Double) {

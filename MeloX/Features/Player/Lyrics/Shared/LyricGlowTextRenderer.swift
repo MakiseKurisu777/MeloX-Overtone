@@ -253,7 +253,8 @@ struct LyricGlowTextRenderer: TextRenderer {
                 reduction: Double(gradientReduction),
                 layoutDirection: direction
             ),
-            layoutDirection: direction
+            layoutDirection: direction,
+            isFullyRevealed: progress >= 1
         )
     }
 
@@ -324,15 +325,19 @@ struct LyricGlowTextRenderer: TextRenderer {
             )
         }
 
-        drawUnplayed(
-            run,
-            blurRadius:
-                state.unplayedBlurRadius
-                * CGFloat(effectsStrength),
-            effectsStrength: effectsStrength,
-            in: &runContext
-        )
         let revealMask = revealMask(for: run, timing: timing)
+        // A fully revealed run is completely covered by the played fill; its
+        // unplayed copy is invisible and only costs another glyph draw pass.
+        if revealMask?.isFullyRevealed != true {
+            drawUnplayed(
+                run,
+                blurRadius:
+                    state.unplayedBlurRadius
+                    * CGFloat(effectsStrength),
+                effectsStrength: effectsStrength,
+                in: &runContext
+            )
+        }
         guard let revealMask else { return }
 
         drawPlayed(
@@ -446,6 +451,14 @@ struct LyricGlowTextRenderer: TextRenderer {
         glowStrength: Double,
         in context: inout GraphicsContext
     ) {
+        // Completed glyphs without an active glow can be drawn straight into
+        // the line context. The generic path below created a mask layer (and
+        // with glow, two blurred layers) for every finished character on every
+        // frame even though the gradient had reached full opacity.
+        if revealMask.isFullyRevealed, glowStrength <= 0 {
+            context.draw(run)
+            return
+        }
         context.drawLayer { layer in
             if glowStrength > 0 {
                 drawGlow(
@@ -557,11 +570,15 @@ struct LyricGlowTextRenderer: TextRenderer {
         glowContext.blendMode = .plusLighter
         glowContext.addFilter(.blur(radius: radius))
         glowContext.drawLayer { layer in
-            drawRevealed(
-                run,
-                revealMask: revealMask,
-                in: &layer
-            )
+            if revealMask.isFullyRevealed {
+                layer.draw(run)
+            } else {
+                drawRevealed(
+                    run,
+                    revealMask: revealMask,
+                    in: &layer
+                )
+            }
         }
     }
 
@@ -570,6 +587,10 @@ struct LyricGlowTextRenderer: TextRenderer {
         revealMask: RevealMask,
         in context: inout GraphicsContext
     ) {
+        if revealMask.isFullyRevealed {
+            context.draw(run)
+            return
+        }
         let bounds = run.typographicBounds.rect
         guard bounds.width > 0, bounds.height > 0 else { return }
 
@@ -683,6 +704,7 @@ private extension LyricGlowTextRenderer {
         let featherWidth: CGFloat
         let gradient: Gradient
         let layoutDirection: LayoutDirection
+        let isFullyRevealed: Bool
     }
 
     struct RunVisualState {

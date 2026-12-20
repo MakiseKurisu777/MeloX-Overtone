@@ -1,9 +1,15 @@
 import NukeUI
 import SwiftUI
 
+enum SongCommentStyle {
+    case standard
+    case player
+}
+
 struct SongCommentRow: View {
     @Environment(LibraryStore.self) private var library
     let comment: SongComment
+    var style: SongCommentStyle = .standard
     var featured = false
     var isFloorReply = false
     var replyTarget: String?
@@ -18,74 +24,131 @@ struct SongCommentRow: View {
         if canDelete {
             row.contentShape(.rect)
                 .contextMenu {
-                    Button("ui.comments.copy", systemImage: "doc.on.doc") { copyComment() }
+                    Button("ui.comments.copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.content }
                     Button("ui.comments.delete", systemImage: "trash", role: .destructive) { onDelete(comment) }
                 }
         } else {
             row.contextMenu {
-                Button("ui.comments.copy", systemImage: "doc.on.doc") { copyComment() }
+                Button("ui.comments.copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.content }
             }
         }
     }
 
-    private func copyComment() {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(comment.content, forType: .string)
-        #else
-        UIPasteboard.general.string = comment.content
-        #endif
-    }
-
+    @ViewBuilder
     private var row: some View {
-        Group {
-            if featured {
-                VStack(alignment: .leading, spacing: 9) {
-                    Image(systemName: "quote.opening")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    replyButton
-                        .font(.system(.headline, design: .serif, weight: .semibold))
-                        .lineSpacing(4)
-                    HStack(spacing: 8) {
-                        avatar
-                        VStack(alignment: .leading, spacing: 2) {
-                            author
-                            metadata
-                        }
+        if style == .player {
+            playerRow
+        } else if featured {
+            VStack(alignment: .leading, spacing: 9) {
+                Image(systemName: "quote.opening")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                replyButton
+                    .font(.system(.headline, design: .serif, weight: .semibold))
+                    .lineSpacing(4)
+                HStack(spacing: 8) {
+                    avatar
+                    VStack(alignment: .leading, spacing: 2) {
+                        author
+                        metadata
+                    }
+                    Spacer(minLength: 4)
+                    likes
+                }
+            }
+            .accessibilityElement(children: .contain)
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                avatar
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        author
                         Spacer(minLength: 4)
                         likes
                     }
+                    metadata
+                    replyButton
+                        .font(isFloorReply ? .footnote : .callout)
                 }
-            } else {
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var playerRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            avatar
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
-                    avatar
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            author
-                            Spacer(minLength: 4)
-                            likes
-                        }
-                        metadata
-                        replyButton
-                            .font(isFloorReply ? .footnote : .callout)
+                    VStack(alignment: .leading, spacing: 2) {
+                        playerAuthor
+                        Text(verbatim: playerDateText)
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.4))
                     }
+                    Spacer(minLength: 4)
+                    playerLikes
                 }
+                playerText
+                Button(action: onReply) {
+                    Text("ui.comments.reply")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .buttonStyle(.plain)
+                .disabled(comment.id <= 0)
+                .accessibilityHint("ui.comments.tap_reply")
             }
         }
         .accessibilityElement(children: .contain)
     }
 
+    private var playerAuthor: some View {
+        profileLink {
+            Text(comment.user.nickname)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+        }
+    }
+
+    private var playerText: some View {
+        let text = replyTarget.map {
+            L10n.format("ui.comments.reply_to", $0, comment.content)
+        } ?? comment.content
+        return inlineText(text)
+            .font(.body)
+            .foregroundStyle(.white.opacity(0.9))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(text)
+    }
+
+    private var playerLikes: some View {
+        HStack(spacing: 4) {
+            Text(comment.likedCount.formatted(.number.locale(L10n.locale)))
+                .font(.footnote)
+            Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                .font(.system(size: 14))
+        }
+        .foregroundStyle(.white.opacity(comment.isLiked ? 1 : 0.5))
+        .frame(minWidth: 44, minHeight: 34, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.format("ui.comments.like_count", comment.likedCount))
+    }
+
+    private var playerDateText: String {
+        guard let time = comment.time else {
+            return comment.timeDescription ?? ""
+        }
+        return Date(timeIntervalSince1970: time / 1_000).formatted(
+            .dateTime.month(.wide).day().year().locale(L10n.locale)
+        )
+    }
+
     @ScaledMetric(relativeTo: .callout) private var faceSize: CGFloat = 18
-    #if os(macOS)
-    private typealias FaceImage = NSImage
-    private static let atlas = NSImage(named: "NetEaseCommentFaces")?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-    #else
-    private typealias FaceImage = UIImage
     private static let atlas = UIImage(named: "NetEaseCommentFaces")?.cgImage
-    #endif
-    private static let tiles = NSCache<NSString, FaceImage>()
+    private static let tiles = NSCache<NSString, UIImage>()
 
     private var replyButton: some View {
         Button(action: onReply) {
@@ -106,25 +169,17 @@ struct SongCommentRow: View {
             guard let tile = CommentEmoticons.tiles[String(match.1)],
                   let atlas = Self.atlas else { continue }
             let key = "\(tile)-\(faceSize)" as NSString
-            let image: FaceImage
+            let image: UIImage
             if let cached = Self.tiles.object(forKey: key) {
                 image = cached
             } else {
                 let rect = CGRect(x: tile % 8 * 60, y: tile / 8 * 60, width: 60, height: 60)
                 guard let crop = atlas.cropping(to: rect) else { continue }
-                #if os(macOS)
-                image = NSImage(cgImage: crop, size: CGSize(width: faceSize, height: faceSize))
-                #else
                 image = UIImage(cgImage: crop, scale: 60 / faceSize, orientation: .up)
-                #endif
                 Self.tiles.setObject(image, forKey: key)
             }
             let prefix = String(text[start..<match.range.lowerBound])
-            #if os(macOS)
-            result = Text("\(result)\(Text(verbatim: prefix))\(Image(nsImage: image))")
-            #else
             result = Text("\(result)\(Text(verbatim: prefix))\(Image(uiImage: image))")
-            #endif
             start = match.range.upperBound
         }
         return Text("\(result)\(Text(verbatim: String(text[start...])))")
@@ -178,8 +233,15 @@ struct SongCommentRow: View {
         }
     }
 
+    private var avatarSize: CGFloat {
+        if style == .player {
+            return isFloorReply ? 28 : 34
+        }
+        return isFloorReply ? 24 : 32
+    }
+
     private var avatarImage: some View {
-        let size: CGFloat = isFloorReply ? 24 : 32
+        let size = avatarSize
         return LazyImage(url: comment.user.artworkURL) { state in
             if let image = state.image {
                 image.resizable().scaledToFill()
@@ -188,11 +250,7 @@ struct SongCommentRow: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #if os(macOS)
-                    .background(.quaternary)
-                    #else
                     .background(Color(uiColor: .secondarySystemFill))
-                    #endif
             }
         }
         .frame(width: size, height: size)

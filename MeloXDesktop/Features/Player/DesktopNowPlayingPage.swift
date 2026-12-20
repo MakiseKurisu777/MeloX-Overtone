@@ -12,7 +12,6 @@ enum DesktopNowPlayingPage: String, CaseIterable, Hashable, Sendable {
 
 struct DesktopNowPlayingPageSwitcher: View {
     @Binding var page: DesktopNowPlayingPage
-    let lyricsAvailable: Bool
     @Namespace private var selectionNamespace
 
     var body: some View {
@@ -22,8 +21,6 @@ struct DesktopNowPlayingPageSwitcher: View {
 
             HStack(spacing: -20) {
                 switchButton(.lyrics, systemImage: "quote.bubble")
-                    .disabled(!lyricsAvailable && page != .lyrics)
-                    .opacity(lyricsAvailable || page == .lyrics ? 1 : 0.35)
                 switchButton(.queue, systemImage: "list.bullet")
             }
         }

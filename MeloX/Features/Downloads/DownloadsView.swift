@@ -5,18 +5,41 @@ struct DownloadsView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
 
+    @AppStorage("claria.downloadLive") private var liveDownloads = true
     @State private var showsClearConfirmation = false
 
     var body: some View {
         @Bindable var settings = settings
 
+        @Bindable var store = downloads
+        let activeDownloads = downloads.orderedEntries
         List {
+            Section {
+                Toggle("下载实时活动", systemImage: "arrow.down.circle.fill", isOn: $liveDownloads)
+                    .onChange(of: liveDownloads) { downloads.refreshDownloadActivity(resetDismissal: true) }
+                Picker("同时下载", selection: $store.parallelLimit) {
+                    ForEach(1...8, id: \.self) { number in
+                        Text("\(number) 首").tag(number)
+                    }
+                }
+                Picker("前台总限速", selection: $store.speedLimitKB) {
+                    Text("不限速").tag(0)
+                    ForEach([500, 1000, 2000, 5000, 10000, 20000, 50000], id: \.self) { speed in
+                        Text(speed < 1000 ? "500 KB/s" : "\(speed / 1000) MB/s").tag(speed)
+                    }
+                }
+                if !activeDownloads.isEmpty { DownloadStatusLine() }
+            } header: {
+                Text("下载设置")
+            } footer: {
+                Text("限速按所有歌曲的合计速度估算，短时可能有波动。后台传输由系统管理，不限速。")
+            }
+
             Section {
                 Toggle(
                     "ui.downloads.automatic_cache",
                     isOn: $settings.automaticallyCachesFrequentlyPlayedSongs
                 )
-                .id("ui.downloads.automatic_cache")
 
                 if settings.automaticallyCachesFrequentlyPlayedSongs {
                     Picker(
@@ -27,14 +50,12 @@ struct DownloadsView: View {
                             Text(L10n.format("ui.common.times", count)).tag(count)
                         }
                     }
-                    .id("ui.downloads.trigger_count")
 
                     Picker("ui.downloads.automatic_cache_quality", selection: $settings.automaticCacheQuality) {
                         ForEach(MusicQuality.allCases) { quality in
                             Text(quality.title).tag(quality)
                         }
                     }
-                    .id("ui.downloads.automatic_cache_quality")
                 }
             } header: {
                 Text("ui.downloads.section.automatic_cache")
@@ -44,31 +65,9 @@ struct DownloadsView: View {
 
             if !activeDownloads.isEmpty {
                 Section("ui.downloads.active") {
-                    ForEach(activeDownloads) { download in
-                        VStack(alignment: .leading, spacing: 8) {
-                            TrackRowView(song: download.song, showsArtwork: true)
-
-                            if let fractionCompleted = download.fractionCompleted {
-                                ProgressView(value: fractionCompleted)
-                                    .progressViewStyle(.linear)
-                                    .accessibilityValue(
-                                        fractionCompleted.formatted(
-                                            .percent
-                                                .precision(.fractionLength(0))
-                                                .locale(L10n.locale)
-                                        )
-                                    )
-                            }
-
-                            HStack {
-                                Text(download.quality.title)
-                                Spacer()
-                                Text(progressText(for: download))
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        .songSwipeActions(download.song, removal: .download)
+                    ForEach(activeDownloads) { entry in
+                        ActiveDownloadRow(entry: entry)
+                            .songSwipeActions(entry.song, removal: .download)
                     }
                 }
             }
@@ -134,35 +133,69 @@ struct DownloadsView: View {
         }
     }
 
-    private var activeDownloads: [ActiveSongDownload] {
-        downloads.activeDownloads.values.sorted {
-            $0.song.name.localizedCompare($1.song.name) == .orderedAscending
-        }
-    }
-
-    private func progressText(for download: ActiveSongDownload) -> String {
-        let received = download.receivedByteCount.formatted(
-            .byteCount(style: .file).locale(L10n.locale)
-        )
-        guard let expected = download.expectedByteCount else {
-            return received
-        }
-        let total = expected.formatted(
-            .byteCount(style: .file).locale(L10n.locale)
-        )
-        let percentage = download.fractionCompleted?.formatted(
-            .percent
-                .precision(.fractionLength(0))
-                .locale(L10n.locale)
-        ) ?? ""
-        return "\(received) / \(total)  \(percentage)"
-    }
-
     private var storageSummary: String {
         L10n.format(
             "ui.downloads.summary",
             downloads.downloads.count,
             L10n.byteCount(downloads.totalByteCount)
         )
+    }
+}
+
+struct DownloadStatusLine: View {
+    @Environment(DownloadStore.self) private var downloads
+
+    var body: some View {
+        let running = downloads.runningCount
+        let queued = max(0, downloads.activeDownloads.count - running)
+        HStack {
+            Text("下载中 \(running) · 排队中 \(queued)")
+            Spacer()
+            Text("\(L10n.byteCount(downloads.bytesPerSecond))/s")
+                .foregroundStyle(.secondary)
+        }
+        .font(.subheadline.monospacedDigit())
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .transaction { $0.animation = nil }
+    }
+}
+
+struct ActiveDownloadRow: View {
+    let entry: DownloadEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            TrackRowView(song: entry.song, showsArtwork: true)
+            DownloadProgressLine(entry: entry)
+        }
+    }
+}
+
+private struct DownloadProgressLine: View {
+    let entry: DownloadEntry
+
+    var body: some View {
+        let download = entry.progress
+        VStack(spacing: 4) {
+            ProgressView(value: download.fractionCompleted ?? 0)
+                .progressViewStyle(.linear)
+                .frame(height: 5)
+            HStack {
+                Text(download.quality.title)
+                Spacer()
+                if !entry.started {
+                    Text("排队中")
+                } else if let fraction = download.fractionCompleted {
+                    Text("\(L10n.byteCount(download.receivedByteCount)) · \(Int(fraction * 100))%")
+                } else {
+                    Text(download.receivedByteCount == 0 ? "准备中" : L10n.byteCount(download.receivedByteCount))
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .transaction { $0.animation = nil }
     }
 }

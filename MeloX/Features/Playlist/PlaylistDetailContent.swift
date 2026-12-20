@@ -346,7 +346,14 @@ struct MusicCollectionPrimaryActions: View {
     @ScaledMetric(relativeTo: .body) private var buttonHeight: CGFloat = 48
 
     var body: some View {
-        HStack(spacing: detailMetrics.usesAdaptiveHeader ? 10 : 14) {
+        #if CLARIA_PAD18
+        let layout = detailMetrics.usesAccessibilityText
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        #else
+        let layout = AnyLayout(HStackLayout(spacing: detailMetrics.usesAdaptiveHeader ? 10 : 14))
+        #endif
+        layout {
             Button {
                 play(shuffled: true)
             } label: {
@@ -374,7 +381,11 @@ struct MusicCollectionPrimaryActions: View {
                 .padding(.horizontal, 12)
                 .frame(minWidth: detailMetrics.usesAdaptiveHeader ? 100 : 160, minHeight: buttonHeight)
                 .foregroundStyle(colorScheme == .dark ? Color.black : .white)
+                #if CLARIA_PAD18
+                .background(Color.primary, in: .rect(cornerRadius: 10))
+                #else
                 .background(Color.primary, in: .capsule)
+                #endif
             }
             .disabled(tracks.isEmpty || isPreparingPlayback)
 

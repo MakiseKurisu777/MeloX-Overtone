@@ -48,7 +48,7 @@ enum NowPlayingPageTransition {
                     offsetAndOpacity(y: lyricsEntranceOffset)
                     .animation(motion.outgoing.animation)
             )
-        case .queue:
+        case .queue, .comments:
             return stagedOffsetAndOpacity(y: queueOffset)
         }
     }

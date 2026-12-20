@@ -80,6 +80,7 @@ final class MotionArtworkSource {
         }
     }
 
+    @available(iOS 26, *)
     func systemArtwork(tall: Bool) -> MPMediaItemAnimatedArtwork {
         let size = CGSize(width: 720, height: tall ? 960 : 720)
         return MPMediaItemAnimatedArtwork(

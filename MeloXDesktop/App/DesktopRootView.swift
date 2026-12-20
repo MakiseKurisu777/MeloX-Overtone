@@ -3,18 +3,16 @@ import SwiftUI
 struct DesktopRootView: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isNowPlayingLayerMounted = false
     @State private var isNowPlayingRenderingActive = false
+    @State private var isWindowFullScreen = false
 
     var body: some View {
         @Bindable var ui = model.ui
 
         ZStack {
             DesktopSidebar()
-                .accessibilityHidden(ui.isNowPlayingPresented)
-                .allowsHitTesting(!ui.isNowPlayingPresented)
 
             GeometryReader { proxy in
                 if ui.isNowPlayingPresented
@@ -48,50 +46,59 @@ struct DesktopRootView: View {
         }
         .toolbar(removing: .sidebarToggle)
         .toolbar {
-            // An empty SwiftUI toolbar collapses to the short title bar on pages such as Home.
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.flexible)
-            } else {
-                ToolbarItem { Spacer() }
+            ToolbarItem(placement: .primaryAction) {
+                Button("ui.recognition.title", systemImage: "waveform") {
+                    ui.sheet = .recognition
+                }
+                .help(L10n.string("ui.recognition.title"))
+                .disabled(ui.sheet != nil)
             }
         }
-        .toolbarVisibility(.visible, for: .windowToolbar)
+        .toolbarVisibility(
+            ui.isNowPlayingPresented && isWindowFullScreen ? .hidden : .automatic,
+            for: .windowToolbar
+        )
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .windowToolbarFullScreenVisibility(ui.isNowPlayingPresented ? .onHover : .automatic)
         .background {
-            DesktopMainWindowConfiguration(
-                isPlayerSidePanelPresented: ui.inspector != nil,
-                isPlayerPresented: ui.isNowPlayingPresented,
-                openMiniPlayer: openMiniPlayer
-            )
+            ZStack {
+                DesktopMainWindowConfiguration(
+                    isPlayerSidePanelPresented: ui.inspector != nil,
+                    isPlayerPresented: ui.isNowPlayingPresented,
+                    isFullScreen: $isWindowFullScreen
+                )
+
+                DesktopNowPlayingLeadingAccessoryInstaller(
+                    isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
+                    close: {
+                        model.ui.isNowPlayingPresented = false
+                    },
+                    openMiniPlayer: openMiniPlayer
+                )
+
+                DesktopNowPlayingTrailingAccessoryInstaller(
+                    isPresented: ui.isNowPlayingPresented
+                        && !isWindowFullScreen
+                        && model.playbackVolume.isControlVisible,
+                    model: model
+                )
+            }
             .allowsHitTesting(false)
         }
         .containerBackground(for: .window) {
             Color(nsColor: .windowBackgroundColor)
         }
-        .tint(model.settings.accent.color)
+        .tint(.red)
         .desktopLaunchExperience()
         .onAppear {
             DesktopFloatingLyricsPanelController.shared.restoreIfNeeded(model: model) {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "main")
             }
-            DesktopMenuBarLyricsController.shared.start(
-                model: model,
-                showMain: {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: "main")
-                },
-                showSettings: {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettings()
-                }
-            )
         }
         .onOpenURL { url in
             guard let link = MusicDeepLink(url) else { return }
             ui.isNowPlayingPresented = false
-            ui.sheet = nil
+            if model.settings.hasCompletedOnboarding { ui.sheet = nil }
             switch link.resource {
             case .song: ui.navigate(to: .song(link.id))
             case .playlist: ui.navigate(to: .playlist(link.id))
@@ -162,6 +169,19 @@ struct DesktopRootView: View {
                 isActive: isPresented,
                 isRenderingActive: isRenderingActive
             )
+
+            if isWindowFullScreen {
+                HStack {
+                    DesktopNowPlayingWindowControls(
+                        close: { model.ui.isNowPlayingPresented = false },
+                        openMiniPlayer: openMiniPlayer
+                    )
+                    Spacer()
+                    DesktopNowPlayingVolumeControl()
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+            }
         }
         // The backdrop is a sibling of the white player content, so both
         // must inherit the player's dark appearance from their common root.
@@ -240,7 +260,6 @@ struct DesktopTabPage: View {
 
         NavigationStack(path: $ui.path) {
             DesktopSectionContentView(section: section)
-                .id(section)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DesktopTabBottomPlayerInset()
                 }

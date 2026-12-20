@@ -24,10 +24,8 @@ struct CustomLyricsSettingsSection: View {
                     Button("ui.custom_lyrics.edit", systemImage: "pencil") { editing = source }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
-                .id("lyrics-source-" + source.id.uuidString)
             }
             Button("ui.custom_lyrics.add", systemImage: "plus") { editing = CustomLyricsSource() }
-                .id("ui.custom_lyrics.add")
         }
         .sheet(item: $editing) { source in
             CustomLyricsEditor(original: source, settings: settings)

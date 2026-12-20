@@ -12,13 +12,15 @@ struct NowPlayingArtworkPageToggle: ViewModifier {
 
     func body(content: Content) -> some View {
         let canToggle = page == .lyrics
+            || page == .comments
             || (page == .artwork && lyrics.availability(for: song) == .available)
         content
             .allowsHitTesting(false)
             .accessibilityHidden(canToggle)
             .overlay {
                 if canToggle {
-                    let destination: NowPlayingPage = page == .lyrics ? .artwork : .lyrics
+                    let destination: NowPlayingPage =
+                        page == .lyrics || page == .comments ? .artwork : .lyrics
                     Button {
                         withAnimation(reduceMotion ? nil : NowPlayingPageTransition.selectionAnimation(from: page, to: destination)) {
                             page = destination
@@ -54,10 +56,17 @@ struct NowPlayingPortraitArtwork: View {
         .scaleEffect(bounceScale)
         .accessibilityElement()
         .accessibilityLabel(L10n.format("ui.song.artwork_accessibility", song.name))
-        .task(id: shouldBounce) {
-            await animateBounce()
+        .onChange(of: shouldBounce) {
+            bounceTask?.cancel()
+            bounceTask = Task { await animateBounce() }
+        }
+        .onDisappear {
+            bounceTask?.cancel()
+            bounceScale = 1
         }
     }
+
+    @State private var bounceTask: Task<Void, Never>?
 
     private var shouldBounce: Bool {
         isArtworkPage && player.isPlaying

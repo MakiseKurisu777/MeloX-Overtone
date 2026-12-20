@@ -9,6 +9,18 @@ private struct NowPlayingLyricsPagePresentationModifier: ViewModifier {
     let reducesMotion: Bool
 
     func body(content: Content) -> some View {
+        #if CLARIA_PAD18
+        // Let SwiftUI interpolate the compositing properties. A running
+        // TimelineView need not revisit the panel on each animation frame.
+        let target = spatialTransition.targetProgress
+        let scale = presentationScale + (1 - presentationScale) * CGFloat(target)
+        content
+            .offset(y: visualState.offsetY)
+            .scaleEffect(scale)
+            .animation(reducesMotion ? nil : .interpolatingSpring(mass:1, stiffness:350, damping:40), value:target)
+            .opacity(opacityTransition.targetProgress)
+            .animation(reducesMotion ? nil : opacitySpec.animation, value:opacityTransition.targetProgress)
+        #else
         TimelineView(
             .animation(
                 paused:
@@ -35,6 +47,7 @@ private struct NowPlayingLyricsPagePresentationModifier: ViewModifier {
                     opacitySpec.transformedProgress(opacityProgress)
                 )
         }
+        #endif
     }
 }
 

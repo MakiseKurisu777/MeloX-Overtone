@@ -47,7 +47,7 @@ final class PlaybackHistoryRecorder {
             ? duration
             : (duration > 0 ? min(elapsed, duration) : elapsed)
         let resolvedSourceID = sourceID ?? song.album?.id ?? 0
-        enqueue(song: song, seconds: recordedTime, operation: "duration time=\(recordedTime)") { api in
+        enqueue(song: song, operation: "duration time=\(recordedTime)") { api in
             try await api.recordPlaybackDuration(
                 songID: song.id,
                 sourceID: resolvedSourceID,
@@ -58,7 +58,6 @@ final class PlaybackHistoryRecorder {
 
     private func enqueue(
         song: Song,
-        seconds: Int? = nil,
         operation: String,
         submission: @escaping (NeteaseAPI) async throws -> Void,
         onSuccess: @escaping () -> Void = {}
@@ -70,8 +69,6 @@ final class PlaybackHistoryRecorder {
         }
 
         debugLog("queued \(operation) songID=\(song.id)")
-        let observation = api.playbackObservation
-        let windowID = observation.queued(cookie: accountCookie, seconds: seconds)
         let previousSubmission = submissionTask
         let api = api
         let settings = settings
@@ -80,17 +77,14 @@ final class PlaybackHistoryRecorder {
             await previousSubmission?.value
             guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines)
                 == accountCookie else {
-                observation.resolved(id: windowID, seconds: seconds, failure: L10n.string("ui.sync.account_changed"))
                 Self.debugLog("skipped: account changed before submission")
                 return
             }
             do {
                 try await submission(api)
-                observation.resolved(id: windowID, seconds: seconds, failure: nil)
                 onSuccess()
                 Self.debugLog("succeeded \(operation) songID=\(song.id)")
             } catch {
-                observation.resolved(id: windowID, seconds: seconds, failure: error.localizedDescription)
                 Self.debugLog("failed \(operation): \(error.localizedDescription)")
                 Self.logger.error(
                     "Playback reporting failed: \(error.localizedDescription, privacy: .public)"

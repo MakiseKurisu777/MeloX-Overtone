@@ -14,7 +14,6 @@ struct PlaybackSettingsView: View {
                         Text(quality.title).tag(quality)
                     }
                 }
-                .id("ui.settings.playback.wifi_quality")
 
                 Picker(
                     "ui.settings.playback.cellular_quality",
@@ -24,7 +23,6 @@ struct PlaybackSettingsView: View {
                         Text(quality.title).tag(quality)
                     }
                 }
-                .id("ui.settings.playback.cellular_quality")
 
                 Picker(
                     "ui.settings.playback.volume_control",
@@ -34,7 +32,6 @@ struct PlaybackSettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .id("ui.settings.playback.volume_control")
             } header: {
                 Text("ui.settings.playback.section.playback")
             } footer: {
@@ -81,19 +78,16 @@ struct PlaybackSettingsView: View {
                     "ui.settings.playback.start_heart_mode",
                     isOn: $settings.startsHeartModeOnLaunch
                 )
-                .id("ui.settings.playback.start_heart_mode")
 
                 Toggle(
                     "ui.settings.playback.remember_page",
                     isOn: $settings.rememberNowPlayingPage
                 )
-                .id("ui.settings.playback.remember_page")
 
                 Toggle(
                     "ui.settings.playback.previous_restarts",
                     isOn: $settings.previousRestartsCurrentSong
                 )
-                .id("ui.settings.playback.previous_restarts")
             } header: {
                 Text("ui.settings.playback.section.behavior")
             } footer: {

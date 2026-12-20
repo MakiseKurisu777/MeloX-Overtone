@@ -10,7 +10,7 @@ private struct PlaybackSlider: View {
 
     var body: some View {
         Slider(value: $value, in: 0...maximum, onEditingChanged: onEditingChanged)
-            .sliderThumbVisibility(.hidden)
+            .adaptiveSliderThumb()
             .tint(.white.opacity(0.68))
     }
 }
@@ -435,6 +435,7 @@ struct NowPlayingPageSelector: View {
 
     @Binding var page: NowPlayingPage
     var showsRoutePicker = false
+    @State private var returnPage: NowPlayingPage = .artwork
 
     var body: some View {
         Group {
@@ -454,38 +455,113 @@ struct NowPlayingPageSelector: View {
 
                     Spacer()
                 }
+            } else if showsRoutePicker {
+                HStack(spacing: 0) {
+                    PlayerAirPlayButton()
+                        .layoutPriority(-1)
+
+                    Spacer(minLength: 12)
+
+                    HStack(spacing: 8) {
+                        if canShowComments {
+                            pageButton(
+                                page: .comments,
+                                systemImage: "text.bubble",
+                                accessibilityLabel: L10n.string("ui.comments.player_title")
+                            )
+                            .accessibilityIdentifier("player-page-comments")
+                        }
+
+                        pageButton(
+                            page: .queue,
+                            systemImage: "list.bullet",
+                            accessibilityLabel: L10n.string("ui.player.queue"),
+                            badgeSystemImage:
+                                page == .queue
+                                    ? nil
+                                    : player.queueModeBadgeSystemImage
+                        )
+                        .accessibilityIdentifier("player-page-queue")
+
+                        pageButton(
+                            page: .lyrics,
+                            systemImage: "quote.bubble",
+                            accessibilityLabel: L10n.string("ui.settings.lyrics.title")
+                        )
+                        .modifier(NowPlayingLyricsButtonAvailability(song: player.currentSong))
+                        .accessibilityIdentifier("player-page-lyrics")
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: 0) {
                     pageButton(
                         page: .lyrics,
                         systemImage: "quote.bubble",
                         accessibilityLabel: L10n.string("ui.settings.lyrics.title")
                     )
+                    .frame(maxWidth: .infinity)
                     .modifier(NowPlayingLyricsButtonAvailability(song: player.currentSong))
                     .accessibilityIdentifier("player-page-lyrics")
 
-                    if showsRoutePicker {
-                        PlayerAirPlayButton()
-                    } else {
-                        FloatingLyricsButton()
-                            .frame(maxWidth: .infinity)
+                    if canShowComments {
+                        pageButton(
+                            page: .comments,
+                            systemImage: "text.bubble",
+                            accessibilityLabel: L10n.string("ui.comments.player_title")
+                        )
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("player-page-comments")
                     }
+
+                    FloatingLyricsButton()
+                        .frame(maxWidth: .infinity)
 
                     pageButton(
                         page: .queue,
                         systemImage: "list.bullet",
-                        accessibilityLabel: L10n.string("ui.player.queue"),
-                        badgeSystemImage:
-                            page == .queue
-                                ? nil
-                                : player.queueModeBadgeSystemImage
+                        accessibilityLabel: L10n.string("ui.player.queue")
                     )
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
-        .padding(.horizontal, 32)
-        .foregroundStyle(.white.opacity(0.72))
+        .padding(.horizontal, showsRoutePicker ? 0 : 6)
+        .foregroundStyle(.white.opacity(0.65))
         .frame(height: 50)
+        .onChange(of: page) { oldPage, newPage in
+            if newPage == .comments || newPage == .queue,
+               oldPage == .artwork || oldPage == .lyrics {
+                returnPage = oldPage
+            }
+        }
+    }
+
+    private var canShowComments: Bool {
+        guard let song = player.currentSong else { return false }
+        return !song.isPodcastProgram && song.id > 0
+    }
+
+    private func select(_ destination: NowPlayingPage) {
+        let target: NowPlayingPage
+        if destination == .lyrics {
+            target = page == .lyrics ? .artwork : .lyrics
+        } else if page == destination {
+            target = returnPage == .lyrics ? .lyrics : .artwork
+        } else {
+            target = destination
+        }
+        guard target != page else { return }
+        withAnimation(
+            accessibilityReduceMotion
+                ? nil
+                : NowPlayingPageTransition.selectionAnimation(
+                    from: page,
+                    to: target
+                )
+        ) {
+            page = target
+        }
     }
 
     private func pageButton(
@@ -497,33 +573,23 @@ struct NowPlayingPageSelector: View {
         let isSelected = page == destination
 
         return Button {
-            let targetPage: NowPlayingPage =
-                isSelected ? .artwork : destination
-            withAnimation(
-                accessibilityReduceMotion
-                    ? nil
-                    : NowPlayingPageTransition
-                        .selectionAnimation(
-                            from: page,
-                            to: targetPage
-                        )
-            ) {
-                page = targetPage
-            }
+            select(destination)
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: systemImage)
-                    .symbolVariant(isSelected ? .fill : .none)
-                    .font(.title3.weight(.medium))
+                    .font(.system(size: 20, weight: .medium))
                     .frame(width: 44, height: 44)
                     .foregroundStyle(
-                        isSelected
-                            ? .black.opacity(0.68)
-                            : .white.opacity(0.72)
+                        .white.opacity(isSelected ? 1 : 0.65)
                     )
-                    .background(
-                        Circle().fill(.white.opacity(isSelected ? 0.6 : 0)).frame(width: 38, height: 38)
-                    )
+                    .background {
+                        RoundedRectangle(
+                            cornerRadius: 10,
+                            style: .continuous
+                        )
+                        .fill(.white.opacity(isSelected ? 0.16 : 0))
+                        .padding(3)
+                    }
 
                 if let badgeSystemImage {
                     Image(systemName: badgeSystemImage)
@@ -544,9 +610,15 @@ struct NowPlayingPageSelector: View {
                 }
             }
             .frame(width: 44, height: 44)
-            .contentShape(.circle)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .animation(
+            accessibilityReduceMotion
+                ? nil
+                : .easeInOut(duration: 0.2),
+            value: isSelected
+        )
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -568,38 +640,47 @@ private struct PlayerAirPlayButton: View {
     @Environment(AppSettings.self) private var settings
     @State private var outputs = PlaybackAudioOutput.current
 
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     var body: some View {
         let externalOutputs = outputs.filter { !$0.isBuiltIn }
-        let name = externalOutputs.map(\.name).filter { !$0.isEmpty }.joined(separator: " · ")
+        let names = externalOutputs.map(\.name).filter { !$0.isEmpty }
+        let name = names.isEmpty
+            ? UIDevice.current.model
+            : names.joined(separator: "、")
         let isUsingAirPlay = externalOutputs.contains { $0.portType == .airPlay }
 
-        AudioRoutePicker()
-            .frame(width: 44, height: 44)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(Text(verbatim: name))
-            .overlay {
+        HStack(spacing: 8) {
+            if externalOutputs.isEmpty {
+                Image(systemName: isPad ? "ipad" : "iphone")
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 24)
+            } else {
                 outputIcon(for: externalOutputs)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.white.opacity(isUsingAirPlay ? 1 : 0.72))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 24)
             }
-            .frame(maxWidth: .infinity)
-            // Use the space below the controls so route changes keep the buttons aligned.
-            .overlay(alignment: .top) {
-                if !name.isEmpty {
-                    Text(verbatim: name)
-                        .font(.caption.weight(.semibold))
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .offset(y: 47)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .onAppear { outputs = PlaybackAudioOutput.current }
-            .onReceive(PlaybackAudioOutput.changes) { outputs = $0 }
+
+            Text(verbatim: name)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(.white.opacity(isUsingAirPlay ? 1 : 0.85))
+        .padding(.horizontal, 8)
+        .frame(minWidth: 44, minHeight: 44)
+        .allowsHitTesting(false)
+        .overlay {
+            AudioRoutePicker()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: "AirPlay"))
+        .accessibilityValue(Text(verbatim: name))
+        .onAppear { outputs = PlaybackAudioOutput.current }
+        .onReceive(PlaybackAudioOutput.changes) { outputs = $0 }
     }
 
     @ViewBuilder

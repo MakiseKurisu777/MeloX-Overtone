@@ -10,14 +10,22 @@ struct MusicCollectionDetailMetrics {
 
     var usesAdaptiveHeader: Bool { isTablet || viewport.width >= 600 }
     var usesWideHeader: Bool {
-        usesAdaptiveHeader && viewport.width >= 760 && viewport.height >= 420
+        usesAdaptiveHeader && viewport.width >= 760 && viewport.height >= 420 && !usesAccessibilityText
     }
     var usesInlineHeader: Bool {
         usesAdaptiveHeader && viewport.width >= 500 && !usesAccessibilityText
     }
 
+    var edge: CGFloat {
+        #if CLARIA_PAD18
+        Pad18Grid.margin(viewport.width)
+        #else
+        Self.horizontalPadding
+        #endif
+    }
+
     var headerWidth: CGFloat {
-        return max(viewport.width - Self.horizontalPadding * 2, 1)
+        return max(viewport.width - edge * 2, 1)
     }
 
     var artworkSize: CGFloat {

@@ -59,14 +59,7 @@ enum Failure: Error { case offline }
         self.sourceID = sourceID; calls += 1
     }
 }
-enum Collection { case playlist(Playlist) }
-@MainActor final class Library {
-    var recentID: Int?
-    func recordCollectionPlayback(_ collection: Collection) {
-        if case .playlist(let item) = collection { recentID = item.id }
-    }
-}
-@MainActor final class Model { let api = API(); let player = Player(); let library = Library() }
+@MainActor final class Model { let api = API(); let player = Player() }
 @MainActor final class PlaylistView {
     var playlist: Playlist? = Playlist(id: 7, trackIDs: (1...300).map { TrackID(id: $0) })
     var songs = (1...100).map { Song(id: $0) }
@@ -96,7 +89,7 @@ enum Collection { case playlist(Playlist) }
         await row.activate()
         precondition(view.model.player.queue.map(\.id) == Array(1...300))
         precondition(view.model.player.selectedID == 80)
-        precondition(view.model.player.sourceID == 7 && view.model.library.recentID == 7)
+        precondition(view.model.player.sourceID == 7)
         precondition(view.model.api.batches == [Array(101...200), Array(201...300)])
         precondition(!view.isPreparingPlayback)
         print("PASS: row activation resolves all 300 songs, preserving selected song and order")

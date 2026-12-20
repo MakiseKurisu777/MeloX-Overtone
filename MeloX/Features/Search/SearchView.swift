@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct SearchView: View {
-    @Environment(\.musicUsesSidebar) private var usesTabletNavigation
     let focusRequestToken: Int
     @FocusState private var focused: Bool
     @Environment(PlayerStore.self) private var player
@@ -12,39 +11,40 @@ struct SearchView: View {
 
     @State private var query = ""
     @State private var presented = false
+    @State private var handledFocusRequest = 0
     @State private var submitted: String?
     @State private var inLibrary = false
     @State private var kind: SearchKind?
     @State private var cache = SearchResultCache()
     @State private var invitation: NeteaseListenTogetherLink?
-    @AppStorage("search.recentItems") private var historyData = Data()
+    @State private var history: [String: [SearchItem]] = [:]
+    @State private var didLoadHistory = false
 
     private var keywords: String { normalizedLibrarySearchQuery(query) }
     private var kinds: [SearchKind] {
-        [.artists, .albums, .songs, .playlists] + (settings.isContentFeatureEnabled(.podcasts) ? [.podcasts] : [])
+        [.artists, .albums, .songs, .playlists]
     }
 
     var body: some View {
         Group {
             if showsSubmittedResults {
+                #if CLARIA_PAD18
+                VStack(spacing: 0) {
+                    if link == nil { filters }
+                    matches
+                }
+                .visibleDetailNavigationBar()
+                #else
                 matches
-                    .safeAreaBar(edge: .top, spacing: 0) {
+                    .adaptiveTopBar {
                         if link == nil { filters }
                     }
-                    .scrollEdgeEffectStyle(.automatic, for: .top)
+                    .adaptiveScrollEdge(soft: false)
                     .toolbarBackground(.automatic, for: .navigationBar)
                     .visibleDetailNavigationBar()
+                #endif
             } else {
                 VStack(spacing: 0) {
-                    if presented && submitted == nil {
-                        Picker("ui.navigation.search", selection: $inLibrary) {
-                            Text("ui.search.music_catalog").tag(false)
-                            Text("ui.search.personal_library").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                    }
                     if presented || !keywords.isEmpty || submitted != nil {
                         if keywords.isEmpty {
                             recentList
@@ -65,26 +65,75 @@ struct SearchView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .visibleDetailNavigationBar()
-                .modifier(TabRootNavigationBar())
             }
         }
         .navigationTitle("ui.navigation.search")
+        #if CLARIA_PAD18
+        .navigationBarTitleDisplayMode(presented ? .inline : .large)
+        .safeAreaInset(edge: .top, spacing: 0) { padSearchHeader }
+        #else
         .searchable(text: Binding(get: { query }, set: { value in
             if value != query { submitted = nil }
             query = value
         }), isPresented: $presented, placement: placement, prompt: "ui.search.prompt")
         .searchFocused($focused)
-        .onSubmit(of: .search) { submit(keywords) }
-        .onChange(of: focused) { _, editing in
-            if editing { submitted = nil }
-        }
-        .onChange(of: focusRequestToken) {
-            Task { @MainActor in
-                await Task.yield()
-                presented = true
-                focused = true
+        .searchScopes($inLibrary, activation: .onSearchPresentation) {
+            if submitted == nil {
+                Text("ui.search.music_catalog").tag(false)
+                Text("ui.search.personal_library").tag(true)
             }
         }
+        #endif
+        .onSubmit(of: .search) { submit(keywords) }
+        .onChange(of: focused) { _, editing in
+            if editing {
+                submitted = nil
+                #if CLARIA_PAD18
+                presented = true
+                #endif
+            }
+        }
+        .onAppear {
+            guard !didLoadHistory else { return }
+            didLoadHistory = true
+            if let data = UserDefaults.standard.data(forKey: "search.recentItems") {
+                history = (try? JSONDecoder().decode([String: [SearchItem]].self, from: data)) ?? [:]
+            }
+        }
+        .task(id: focusRequestToken) {
+            guard focusRequestToken > 0 else { focused = false; return }
+            guard handledFocusRequest != focusRequestToken else { return }
+            handledFocusRequest = focusRequestToken
+            submitted = nil
+            presented = true
+            #if !CLARIA_PAD18
+            // The system installs the search field after presenting the tab.
+            await Task.yield()
+            guard !Task.isCancelled, presented else { return }
+            focused = true
+            #endif
+        }
+        #if CLARIA_PAD18
+        .onChange(of: inLibrary) { _, _ in
+            kind = nil
+        }
+        .onChange(of: presented) { _, active in
+            // Submitting dismisses the keyboard too. Preserve submitted results.
+            if !active && submitted == nil {
+                focused = false
+                kind = nil
+            }
+        }
+        .task(id: presented ? handledFocusRequest : 0) {
+            guard focusRequestToken > 0, presented, handledFocusRequest == focusRequestToken else { return }
+            // Focus once the tab has joined the active navigation stack.
+            await Task.yield()
+            guard !Task.isCancelled, presented, submitted == nil,
+                  handledFocusRequest == focusRequestToken else { return }
+            focused = true
+        }
+        #endif
+        .onDisappear { focused = false }
         .onChange(of: kinds) {
             if let kind, !kinds.contains(kind) { self.kind = nil }
         }
@@ -109,8 +158,7 @@ struct SearchView: View {
     }
 
     private var placement: SearchFieldPlacement {
-        if usesTabletNavigation { return .navigationBarDrawer(displayMode: .always) }
-        if #available(iOS 27, *) { return .toolbarPrincipal }
+
         return .navigationBarDrawer(displayMode: .always)
     }
 
@@ -118,6 +166,99 @@ struct SearchView: View {
         inLibrary ? nil : NeteaseMusicLinkParser.parse(keywords)
     }
 
+    #if CLARIA_PAD18
+    @Environment(\.dynamicTypeSize) private var filterTypeSize
+
+    @Environment(\.pad18DetailWidth) private var detailWidth
+    @Environment(\.pad18RootWidth) private var rootWidth
+    private var padSearchHeader: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("ui.search.prompt", text: Binding(
+                        get: { query },
+                        set: { query = $0; submitted = nil }
+                    ))
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .accessibilityIdentifier("pad18-search-input")
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            submitted = nil
+                            kind = nil
+                            focused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(.secondary)
+                        }.accessibilityLabel("ui.common.clear")
+                    }
+                }
+                .padding(.leading, 12).padding(.trailing, query.isEmpty ? 12 : 0)
+                .frame(minHeight: 44)
+                .background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10))
+                if presented || submitted != nil {
+                    Button("ui.common.cancel") {
+                        focused = false
+                        submitted = nil
+                        kind = nil
+                        query = ""
+                        presented = false
+                    }.fixedSize().frame(minHeight: 44).keyboardShortcut(.cancelAction)
+                }
+            }
+            if presented && submitted == nil {
+                if filterTypeSize.isAccessibilitySize {
+                    padScope.pickerStyle(.menu)
+                } else {
+                    padScope.pickerStyle(.segmented).frame(maxWidth: 380)
+                }
+            }
+        }
+        .padding(.horizontal, Pad18Grid(width: detailWidth, root: rootWidth > 0 ? rootWidth : detailWidth).margin)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .animation(reduceMotion ? nil : .snappy, value: presented)
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var padScope: some View {
+        Picker("搜索范围", selection: $inLibrary) {
+            Text("ui.search.music_catalog").tag(false)
+            Text("ui.search.personal_library").tag(true)
+        }
+        .accessibilityIdentifier("pad18-search-scope")
+    }
+
+    private var filters: some View {
+        ViewThatFits(in: .horizontal) {
+            if !filterTypeSize.isAccessibilitySize {
+                filterPicker
+                    .pickerStyle(.segmented)
+                    .frame(minWidth: 380, maxWidth: 620)
+            }
+            filterPicker.pickerStyle(.menu)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("pad18-result-filter")
+    }
+
+    private var filterPicker: some View {
+        Picker("筛选搜索结果", selection: $kind) {
+            Text("ui.search.best").tag(nil as SearchKind?)
+            ForEach(kinds) { value in
+                Text(value.title).tag(Optional(value))
+            }
+        }
+    }
+    #else
     private var filters: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 4) {
@@ -145,16 +286,14 @@ struct SearchView: View {
         .accessibilityAddTraits(kind == value ? .isSelected : [])
     }
 
+    #endif
+
     private var matches: some View {
         let preview = submitted == nil
-        let sourceOrder = preview || inLibrary
-            ? MusicSourceOrder(preferred: MusicSourceOrder.netease, enabled: [])
-            : MusicSourceLibrary.shared.searchOrder
-        let mixedKinds: [SearchKind] = [.songs, .artists, .albums] + (preview ? [] : kinds.filter { $0 == .playlists || $0 == .podcasts })
+        let mixedKinds: [SearchKind] = [.songs, .artists, .albums] + (preview ? [] : kinds.filter { $0 == .playlists })
         let request = SearchInput(query: keywords, preview: preview, library: inLibrary,
                                   kinds: (!preview ? kind : nil).map { [$0] } ?? mixedKinds,
-                                  suggestions: settings.searchSuggestionsEnabled, link: link,
-                                  sourceOrder: sourceOrder)
+                                  suggestions: settings.searchSuggestionsEnabled, link: link)
         return SearchMatchesView(input: request, snapshot: inLibrary ? snapshot : nil,
                                  cache: $cache, row: itemRow)
             .id(request)
@@ -165,20 +304,42 @@ struct SearchView: View {
                               downloads: AppFeatureAvailability.downloads ? downloads.downloadedSongs : [],
                               albums: library.favoriteAlbums, artists: library.favoriteArtists,
                               playlists: [library.likedPlaylist].compactMap { $0 } + library.favoritePlaylists.filter { $0.id != library.likedPlaylistID },
-                              podcasts: library.subscribedPodcasts)
+                              podcasts: [])
     }
 
     private var historyKey: String { inLibrary ? "library-\(library.profile?.id ?? 0)" : "catalog" }
-    private var history: [String: [SearchItem]] {
-        (try? JSONDecoder().decode([String: [SearchItem]].self, from: historyData)) ?? [:]
-    }
-    private var recentList: some View {
+    @ViewBuilder private var recentList: some View {
         let items = (history[historyKey] ?? []).filter {
-            if case .podcast = $0 { return kinds.contains(.podcasts) }
+            if case .podcast = $0 { return false }
+            if case .song(let song) = $0 { return song.musicSource == nil }
             return true
         }
         let queue = items.compactMap(\.song)
-        return List {
+        #if CLARIA_PAD18
+        if items.isEmpty {
+            if inLibrary {
+                ContentUnavailableView("搜索个人资料库", systemImage: "music.note.list",
+                                       description: Text("输入歌曲、艺人、专辑或播放列表名称"))
+            } else {
+                SearchDiscoveryView()
+            }
+        } else {
+            VStack(spacing: 4) {
+                HStack {
+                    Text("ui.search.recent").font(.title3.bold())
+                    Spacer()
+                    Button("ui.common.clear") { saveHistory([]) }.frame(minHeight: 44)
+                }
+                .padding(.horizontal, 16)
+                List(items) { item in itemRow(item, queue) }
+                    .listStyle(.plain)
+                    .scrollDismissesKeyboard(.interactively)
+            }
+            .frame(maxWidth: 812)
+            .frame(maxWidth: .infinity)
+        }
+        #else
+        List {
             Section {
                 ForEach(items) { item in itemRow(item, queue) }
             } header: {
@@ -193,12 +354,16 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        #endif
     }
 
     private func saveHistory(_ items: [SearchItem]) {
         var all = history
         all[historyKey] = items
-        if let data = try? JSONEncoder().encode(all) { historyData = data }
+        history = all
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: "search.recentItems")
+        }
     }
 
     private func remember(_ item: SearchItem) {
@@ -226,12 +391,8 @@ struct SearchView: View {
             }
             .buttonStyle(.plain)
         case .song(let song):
-            let provider = song.musicSource.flatMap { ref in
-                MusicSourceLibrary.shared.packages.first { $0.id == ref.packageID }?.manifest.name ?? ref.providerID
-            }
-            let subtitle = [L10n.string("ui.common.song"), song.artistText, provider]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            TrackRowView(song: song, showsArtwork: true, subtitleOverride: subtitle) {
+            TrackRowView(song: song, showsArtwork: true,
+                         subtitleOverride: L10n.string("ui.common.song") + " · " + song.artistText) {
                 remember(item)
                 Task { await player.play(song, in: queue) }
             }
@@ -242,12 +403,11 @@ struct SearchView: View {
         case .album(let album):
             mediaRow(item, route: .album(album), artwork: album.artworkURL,
                      type: "ui.common.album", detail: album.artistText)
+        case .podcast:
+            EmptyView()
         case .playlist(let playlist):
             mediaRow(item, route: .playlist(playlist), artwork: playlist.artworkURL,
                      type: "ui.common.playlist", detail: playlist.creator?.nickname)
-        case .podcast(let podcast):
-            mediaRow(item, route: .podcast(podcast), artwork: podcast.artworkURL,
-                     type: "ui.common.podcast", detail: podcast.host?.nickname)
         }
     }
 
@@ -283,5 +443,4 @@ struct SearchInput: Hashable {
     let kinds: [SearchKind]
     let suggestions: Bool
     let link: NeteaseMusicLink?
-    let sourceOrder: MusicSourceOrder
 }

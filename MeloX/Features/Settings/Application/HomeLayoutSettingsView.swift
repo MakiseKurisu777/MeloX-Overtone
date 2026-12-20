@@ -5,24 +5,9 @@ struct HomeLayoutSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                ForEach(settings.homeSectionOrder) { section in
-                    Text(section.title)
-                        .id("home-" + section.id)
-                }
-                .onMove { source, destination in
-                    settings.homeSectionOrder.move(fromOffsets: source, toOffset: destination)
-                }
-            } header: {
-                Text("ui.settings.home_layout.sections")
-            } footer: {
-                Text("ui.settings.home_layout.sections.footer")
-            }
-
             Section("ui.settings.home_layout.quick_actions") {
                 ForEach(settings.homeQuickActionOrder) { action in
                     Label(action.title, systemImage: action.systemImage)
-                        .id("quick-" + action.id)
                 }
                 .onMove { source, destination in
                     settings.homeQuickActionOrder.move(fromOffsets: source, toOffset: destination)
@@ -33,13 +18,12 @@ struct HomeLayoutSettingsView: View {
                 Button("ui.settings.home_layout.reset") {
                     withAnimation {
                         settings.homeSectionOrder = HomeSection.defaultOrder
-                        settings.homeQuickActionOrder = HomeQuickAction.allCases
+                        settings.homeQuickActionOrder = [.dailySongs, .heartMode, .privateRadar]
                     }
                 }
-                .id("ui.settings.home_layout.reset")
                 .disabled(
                     settings.homeSectionOrder == HomeSection.defaultOrder
-                        && settings.homeQuickActionOrder == HomeQuickAction.allCases
+                        && settings.homeQuickActionOrder == [.dailySongs, .heartMode, .privateRadar]
                 )
             }
         }

@@ -15,6 +15,8 @@ struct LyricsLiveActivitySnapshot: Equatable {
     let playbackPosition: TimeInterval
     let duration: TimeInterval
     let staleDate: Date?
+    var songTitle: String? = nil
+    var currentLyric: String? = nil
 
     func contentState(
         artworkData: Data?
@@ -51,7 +53,9 @@ struct LyricsLiveActivitySnapshot: Equatable {
             isPlaying: isPlaying,
             playbackPosition: safePosition,
             duration: safeDuration,
-            updatedAt: .now
+            updatedAt: .now,
+            songTitle: songTitle.map(limited),
+            currentLyric: currentLyric.map(limited)
         )
     }
 
@@ -90,7 +94,22 @@ final class LyricsLiveActivityController {
             Activity<LyricsLiveActivityAttributes>.activities.first
     }
 
+    private var pausedExpiry: Task<Void, Never>?
+    var keepsPausedSession: Bool { usableCurrentActivity != nil && latestSnapshot != nil }
+
     func synchronize(with snapshot: LyricsLiveActivitySnapshot?) {
+        if let snapshot, !snapshot.isPlaying {
+            if pausedExpiry == nil {
+                pausedExpiry = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                    guard !Task.isCancelled, self?.latestSnapshot?.isPlaying == false else { return }
+                    self?.synchronize(with: nil)
+                }
+            }
+        } else {
+            pausedExpiry?.cancel()
+            pausedExpiry = nil
+        }
         latestSnapshot = snapshot
         pendingCommand = .synchronize(snapshot)
         guard !isSynchronizing else { return }

@@ -10,17 +10,11 @@ enum AudioPlaybackState: Equatable {
 
 enum AudioPlaybackError: LocalizedError {
     case audioSession(Error)
-    case outputUnavailable
-    case outputFailed(Error)
     case itemFailed(Error?)
 
     var errorDescription: String? {
         switch self {
-        case .outputUnavailable:
-            L10n.string("ui.desktop.player.output_unavailable")
         case .audioSession(let error):
-            L10n.format("ui.error.playback.enable_failed", error.localizedDescription)
-        case .outputFailed(let error):
             L10n.format("ui.error.playback.enable_failed", error.localizedDescription)
         case .itemFailed(let error):
             if let error {
@@ -39,7 +33,6 @@ final class AudioPlaybackEngine {
     var onDurationChanged: ((TimeInterval) -> Void)?
     var onPlaybackEnded: (() -> Void)?
     var onFailure: ((Error) -> Void)?
-    var onQueuedTrackStarted: ((PreparedAutoMixContext) -> Void)?
     var onAutoMixTransitionBegan: ((Int, AutoMixTransitionPlan) -> Void)?
     var onAutoMixTransitionProgress: ((Double) -> Void)?
     var onAutoMixPlaybackHandoff: ((Int) -> Void)?
@@ -78,7 +71,6 @@ final class AudioPlaybackEngine {
         autoMixController = AutoMixDeckTransitionController(
             equalizerConfiguration: equalizerConfiguration
         )
-        for deck in decks { AudioSpatializationPolicy.apply(spatialAudioMode, to: deck) }
         bindDecks()
         bindAutoMixController()
         #if os(iOS)
@@ -163,9 +155,6 @@ final class AudioPlaybackEngine {
     }
     #endif
 
-    func enqueue(_ context: PreparedAutoMixContext) async { await activeDeck.enqueue(context) }
-    func cancelQueuedEntry() { activeDeck.cancelQueuedEntry() }
-
     func prepareAutoMix(_ source: PlaybackSource, identifier: Int, plan: AutoMixTransitionPlan) async {
         await autoMixController.prepare(source, identifier: identifier, plan: plan)
         autoMixController.startIfNeeded(wantsPlayback: wantsPlayback)
@@ -174,19 +163,16 @@ final class AudioPlaybackEngine {
 
     private func bindDecks() {
         for (index, deck) in decks.enumerated() {
-            deck.onStateChanged = { [weak self] in
-                guard let self else { return }
+            deck.onStateChanged = { [weak self, weak deck] in
+                guard let self, let deck else { return }
+                #if os(macOS)
+                if deck.isReady { AudioSpatializationPolicy.apply(self.spatialAudioMode, to: deck) }
+                #endif
                 if index == self.activeDeckIndex { self.updateStateFromPlayer() }
             }
             deck.onSeekCompleted = { [weak self] in
                 guard let self, index == self.activeDeckIndex else { return }
                 self.publishPlaybackClockSample(origin: .seekCompleted)
-            }
-            deck.onQueuedTrackStarted = { [weak self] context in
-                guard let self, index == self.activeDeckIndex else { return }
-                self.onQueuedTrackStarted?(context)
-                self.publishDurationIfAvailable()
-                self.updateStateFromPlayer(clockOrigin: .activeItemChanged)
             }
             deck.onEnded = { [weak self] in
                 guard let self else { return }
@@ -195,16 +181,8 @@ final class AudioPlaybackEngine {
             }
             deck.onFailure = { [weak self] error in
                 guard let self else { return }
-                guard index == self.activeDeckIndex else {
-                    self.autoMixController.failPrepared(on: index, error: error)
-                    return
-                }
-                if let outputError = error as? AudioPlaybackError, case .outputFailed = outputError {
-                    self.fail(with: outputError)
-                    self.unload()
-                } else {
-                    self.fail(with: error as? AudioPlaybackError ?? .itemFailed(error))
-                }
+                if index == self.activeDeckIndex { self.fail(with: AudioPlaybackError.itemFailed(error)) }
+                else { self.autoMixController.failPrepared(on: index, error: error) }
             }
         }
     }

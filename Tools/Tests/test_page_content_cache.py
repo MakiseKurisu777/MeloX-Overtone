@@ -45,7 +45,6 @@ import GRDB
 nonisolated struct LocalMusicFolderAccess: Equatable, Sendable {}
 
 nonisolated enum L10n {
-    static func artistNames(_ values: [String]) -> String { values.joined(separator: ", ") }
     static func string(_ key: String) -> String { key }
     static func format(_ key: String, _ values: CVarArg...) -> String { key }
     static func joined(_ values: [String], separatorKey: String) -> String {

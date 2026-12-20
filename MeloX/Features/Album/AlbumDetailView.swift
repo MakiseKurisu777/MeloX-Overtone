@@ -70,7 +70,7 @@ struct AlbumDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: $searchQuery,
-            placement: .navigationBarDrawer(displayMode: .automatic),
+            placement: .navigationBarDrawer(displayMode: .always),
             prompt: Text("ui.album.search_prompt")
         )
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -246,6 +246,13 @@ struct AlbumDetailView: View {
             .accessibilityIdentifier("collection-toolbar-share")
 
             Menu {
+                #if CLARIA_PAD18
+                Button(action: toggleSubscription) {
+                    Label(isSubscribed ? L10n.string("ui.common.unfavorite") : L10n.string("ui.common.favorite"),
+                          systemImage: isSubscribed ? "checkmark" : "plus")
+                }
+                .disabled(isUpdatingSubscription)
+                #endif
                 Button("ui.collection.locate_playing", systemImage: "scope") {
                     if let currentSongID {
                         trackLocator.locate(currentSongID)
@@ -285,7 +292,7 @@ struct AlbumDetailView: View {
             .accessibilityLabel("ui.common.more")
             .accessibilityIdentifier("collection-toolbar-more")
         }
-        .sharedBackgroundVisibility(.visible)
+        .adaptiveToolbarBackground()
     }
 
     @ToolbarContentBuilder

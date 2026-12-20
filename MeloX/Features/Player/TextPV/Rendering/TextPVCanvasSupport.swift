@@ -180,18 +180,18 @@ extension TextPVEffectPainter {
         height: CGFloat,
         rotation: CGFloat
     ) -> Path {
-        let cosine = cos(rotation)
-        let sine = sin(rotation)
-        let corners = [
+        let cosine: CGFloat = cos(rotation)
+        let sine: CGFloat = sin(rotation)
+        let offsets: [CGPoint] = [
             CGPoint(x: -width / 2, y: -height / 2),
             CGPoint(x: width / 2, y: -height / 2),
             CGPoint(x: width / 2, y: height / 2),
             CGPoint(x: -width / 2, y: height / 2),
-        ].map { point in
-            CGPoint(
-                x: center.x + point.x * cosine - point.y * sine,
-                y: center.y + point.x * sine + point.y * cosine
-            )
+        ]
+        let corners = offsets.map { point -> CGPoint in
+            let x = center.x + point.x * cosine - point.y * sine
+            let y = center.y + point.x * sine + point.y * cosine
+            return CGPoint(x: x, y: y)
         }
 
         var path = Path()

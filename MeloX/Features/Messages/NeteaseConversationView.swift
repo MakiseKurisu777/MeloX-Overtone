@@ -26,7 +26,7 @@ struct NeteaseConversationView: View {
                 }
                 .padding()
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .adaptiveScrollEdge(soft: true)
             .defaultScrollAnchor(.bottom)
             .refreshable {
                 await load()
@@ -83,7 +83,7 @@ struct NeteaseConversationView: View {
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 5)
-                .background(Color(uiColor: .systemGray5), in: .capsule)
+                .adaptiveGlass(clear: false, in: .capsule)
                 .padding(.horizontal, 44)
                 .frame(minHeight: 44, alignment: .top)
                 .offset(y: -6)
@@ -144,7 +144,7 @@ struct NeteaseConversationView: View {
             .accessibilityLabel("ui.common.send")
         }
         .padding(.trailing, 2)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+        .adaptiveGlass(clear: false, in: .rect(cornerRadius: 24))
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }
@@ -357,7 +357,7 @@ private struct ConversationBarTransition: UIViewControllerRepresentable {
                 tabs.setTabBarHidden(hidden, animated: false)
                 suppressPlayer(hidden)
                 tabs.tabBar.alpha = 1
-                tabs.bottomAccessory?.contentView.alpha = 1
+                if #available(iOS 26, *) { tabs.bottomAccessory?.contentView.alpha = 1 }
             }
             guard animated || coordinator != nil, !UIAccessibility.isReduceMotionEnabled else {
                 settle(hidden: hidden)
@@ -373,7 +373,7 @@ private struct ConversationBarTransition: UIViewControllerRepresentable {
             }
             let fade = {
                 tabs.tabBar.alpha = hidden ? 0 : 1
-                tabs.bottomAccessory?.contentView.alpha = hidden ? 0 : 1
+                if #available(iOS 26, *) { tabs.bottomAccessory?.contentView.alpha = hidden ? 0 : 1 }
             }
             if let coordinator,
                coordinator.animate(alongsideTransition: { _ in fade() }, completion: { context in

@@ -1,10 +1,15 @@
-import AppKit
 import SwiftUI
 
 struct DesktopSidebar: View {
     @Environment(DesktopAppModel.self) private var model
-    @State private var sidebarWidth: CGFloat = 208
-    @State private var visibility: NavigationSplitViewVisibility = .all
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sidebarFrame = CGRect(
+        x: 8,
+        y: 8,
+        width: 199,
+        height: 0
+    )
+
     private let primarySections: [DesktopSection] = [
         .search,
         .home,
@@ -12,96 +17,82 @@ struct DesktopSidebar: View {
         .radio,
     ]
     private let librarySections: [DesktopSection] = [
-        .recent,
-        .artists,
-        .albums,
         .songs,
+        .playlists,
+        .albums,
+        .artists,
         .podcasts,
         .localMusic,
         .downloads,
         .cloud,
+        .recent,
     ]
 
-    private enum SidebarItem: Hashable {
-        case section(DesktopSection)
-        case playlist(Int)
-    }
-
-    private var selection: Binding<SidebarItem?> {
-        Binding {
-            if model.ui.selection == .playlists,
-               case .playlist(let id)? = model.ui.path.first,
-               model.library.favoritePlaylists.prefix(30).contains(where: { $0.id == id }) {
-                return .playlist(id)
-            }
-            return .section(model.ui.selection)
-        } set: { item in
-            switch item {
-            case .section(let section):
-                model.ui.selection = section
-            case .playlist(let id):
-                model.ui.selection = .playlists
-                model.ui.navigate(to: .playlist(id))
-            case nil:
-                break
-            }
-        }
-    }
-
     var body: some View {
-        let ui = model.ui
+        @Bindable var ui = model.ui
 
-        NavigationSplitView(columnVisibility: $visibility) {
-            VStack(spacing: 0) {
-                List(selection: selection) {
-                    ForEach(primarySections.filter(model.isSectionEnabled)) { section in
-                        sidebarRow(section)
-                    }
-                    Section("ui.desktop.sidebar.library") {
-                        ForEach(librarySections.filter(model.isSectionEnabled)) { section in
-                            sidebarRow(section)
-                        }
-                    }
-                    Section("ui.desktop.sidebar.playlists") {
-                        sidebarRow(.playlists)
-                        ForEach(model.library.favoritePlaylists.prefix(30)) { playlist in
-                            Label {
-                                Text(playlist.name).lineLimit(1)
-                            } icon: {
-                                DesktopArtworkView(url: playlist.artworkURL, cornerRadius: 3)
-                                    .frame(width: 20, height: 20)
-                            }
-                            .tag(SidebarItem.playlist(playlist.id))
-                            .background { SidebarRowEmphasis() }
-                        }
-                    }
-                }
-                .listStyle(.sidebar)
-                .controlSize(.large)
-                pinnedFooter
+        TabView(selection: $ui.selection) {
+            ForEach(primarySections.filter(model.isSectionEnabled)) { section in
+                tab(for: section)
             }
-            .frame(minWidth: 208, idealWidth: 208, maxWidth: 320)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
-            .navigationSplitViewColumnWidth(min: 208, ideal: 208, max: 320)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            DesktopTabPage(section: ui.selection)
+
+            TabSection("ui.navigation.library") {
+                ForEach(librarySections.filter(model.isSectionEnabled)) { section in
+                    tab(for: section)
+                }
+            }
         }
-        .navigationSplitViewStyle(.balanced)
-        .toolbar(removing: .sidebarToggle)
-        .inspector(isPresented: Binding(get: { ui.inspector != nil }, set: { if !$0 { ui.inspector = nil } })) {
-            DesktopPlayerInspector(kind: ui.retainedInspector, isActive: ui.inspector != nil && !ui.isNowPlayingPresented)
-                .inspectorColumnWidth(DesktopMainWindowMetrics.playerSidePanelWidth)
+        .tabViewStyle(.sidebarAdaptable)
+        // Keep the player above the native tab/navigation hosts. A pushed
+        // destination can cover overlays owned by an individual tab page.
+        .overlay(alignment: .trailing) {
+            DesktopPlayerSidePanel(
+                selection: ui.retainedInspector,
+                isPresented: ui.inspector != nil
+            )
+            .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
+            .offset(
+                x: ui.inspector != nil
+                    ? 0
+                    : DesktopMainWindowMetrics.playerSidePanelWidth
+            )
+            .opacity(ui.inspector != nil ? 1 : 0)
+            .allowsHitTesting(ui.inspector != nil)
+            .accessibilityHidden(ui.inspector == nil)
+            .animation(
+                reduceMotion
+                    ? nil
+                    : DesktopMainWindowMetrics.presentationAnimation,
+                value: ui.inspector != nil
+            )
         }
         .overlay(alignment: .bottom) {
             DesktopGlobalBottomPlayer()
-                .padding(.leading, visibility == .detailOnly ? 0 : sidebarWidth)
+                .padding(.leading, max(sidebarFrame.maxX, 0))
+        }
+        .overlay(alignment: .bottomLeading) {
+            pinnedFooter
+                .frame(width: max(sidebarFrame.width, 1))
+                .padding(.leading, max(sidebarFrame.minX, 0))
+                .padding(.bottom, max(sidebarFrame.minY, 0))
+        }
+        .toolbar(removing: .sidebarToggle)
+        .background {
+            DesktopSidebarVisibilityLock(
+                sidebarFrame: $sidebarFrame,
+                reservedBottomInset: pinnedFooterHeight
+            )
+                .frame(width: 0, height: 0)
         }
         .onChange(
             of: model.settings.contentFeatures.disabledFeatures
         ) { _, _ in
             model.ensureSelectedSectionIsEnabled()
         }
+    }
+
+    private var pinnedFooterHeight: CGFloat {
+        loadingMessage == nil ? 50 : 86
     }
 
     private var pinnedFooter: some View {
@@ -162,53 +153,16 @@ struct DesktopSidebar: View {
         return nil
     }
 
-    private func sidebarRow(_ section: DesktopSection) -> some View {
-        Label {
-            Text(section.title)
-        } icon: {
-            Image(systemName: section.systemImage).foregroundStyle(model.settings.accent.color)
-        }
-        .font(.body)
-        .frame(minHeight: 24)
-        .tag(SidebarItem.section(section))
-        .background { SidebarRowEmphasis() }
-        .simultaneousGesture(TapGesture().onEnded {
-            if section == .search && model.ui.selection == .search {
-                model.ui.path.removeAll()
-                model.ui.searchFocusRequest += 1
-            }
-        })
-    }
-}
-
-/// Let AppKit draw its neutral sidebar selection, including when the list has keyboard focus.
-private struct SidebarRowEmphasis: NSViewRepresentable {
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) { view.attachToRow() }
-
-    final class Probe: NSView {
-        private weak var row: NSTableRowView?
-        private var observation: NSKeyValueObservation?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            attachToRow()
-        }
-
-        func attachToRow() {
-            var ancestor = window == nil ? nil : superview
-            while let current = ancestor, !(current is NSTableRowView) { ancestor = current.superview }
-            let newRow = ancestor as? NSTableRowView
-            guard newRow !== row else { return }
-            observation?.invalidate()
-            row = newRow
-            guard let newRow else { return }
-            observation = newRow.observe(\.isEmphasized, options: [.new]) { row, change in
-                if change.newValue == true {
-                    MainActor.assumeIsolated { row.isEmphasized = false }
-                }
-            }
-            newRow.isEmphasized = false
+    private func tab(
+        for section: DesktopSection
+    ) -> some TabContent<DesktopSection> {
+        Tab(
+            section.title,
+            systemImage: section.systemImage,
+            value: section
+        ) {
+            DesktopTabPage(section: section)
+                .toolbar(removing: .sidebarToggle)
         }
     }
 }
@@ -225,10 +179,14 @@ struct DesktopSidebarAccountFooter: View {
                     DesktopCircularArtworkView(url: profile.artworkURL)
                         .frame(width: 30, height: 30)
                 } else {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 29))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
+                    ZStack {
+                        Circle()
+                            .fill(Color(red: 0.48, green: 0.63, blue: 0.88).gradient)
+                        Text("ui.desktop.sidebar.fallback_avatar_initial")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 30, height: 30)
                 }
 
                 Text(model.library.profile?.nickname ?? L10n.string("ui.desktop.sidebar.not_signed_in"))
@@ -240,8 +198,7 @@ struct DesktopSidebarAccountFooter: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .frame(height: 54)
-        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, 8)
+        .frame(height: 50)
     }
 }

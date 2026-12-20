@@ -37,8 +37,6 @@ struct DesktopNowPlayingWindow: View {
         pageTransition.page
     }
 
-    private var lyricsAvailable: Bool { model.lyrics.availability(for: model.player.currentSong) == .available }
-
     private var artworkURL: URL? {
         model.player.currentSong?.album?.artworkURL
     }
@@ -94,9 +92,6 @@ struct DesktopNowPlayingWindow: View {
         .onAppear {
             restorePageIfNeeded()
         }
-        .onChange(of: model.lyrics.availability(for: model.player.currentSong)) { _, availability in
-            if page == .lyrics && availability == .unavailable { selectPage(.artwork) }
-        }
         .onChange(of: page) { _, page in
             guard model.settings.rememberNowPlayingPage else { return }
             model.settings.rememberedNowPlayingPage = page.rawValue
@@ -129,10 +124,7 @@ struct DesktopNowPlayingWindow: View {
             DesktopNowPlayingPlayerColumn(
                 layout: layout,
                 tint: artworkInfluencedForeground,
-                isActive: isActive,
-                showsMotionArtwork: page == .artwork && isRenderingActive,
-                canToggleArtwork: page == .lyrics || lyricsAvailable,
-                artworkAction: { selectPage(page == .lyrics ? .artwork : .lyrics) }
+                isActive: isActive
             )
                 .frame(
                     width: layout.playerWidth,
@@ -202,7 +194,7 @@ struct DesktopNowPlayingWindow: View {
     }
 
     private var playerChrome: some View {
-        DesktopNowPlayingPageSwitcher(page: pageSelection, lyricsAvailable: lyricsAvailable)
+        DesktopNowPlayingPageSwitcher(page: pageSelection)
             .frame(
                 maxWidth: .infinity,
                 maxHeight: .infinity,
@@ -520,12 +512,11 @@ struct DesktopNowPlayingWindow: View {
     private func restorePageIfNeeded() {
         guard !didRestorePage else { return }
         didRestorePage = true
-        let preferredPage = model.settings.rememberNowPlayingPage
+        let restoredPage = model.settings.rememberNowPlayingPage
             ? DesktopNowPlayingPage(
                 storedValue: model.settings.rememberedNowPlayingPage
             )
-            : .artwork
-        let restoredPage = preferredPage == .lyrics && model.lyrics.availability(for: model.player.currentSong) == .unavailable ? .artwork : preferredPage
+            : .lyrics
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {

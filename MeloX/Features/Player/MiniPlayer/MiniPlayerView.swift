@@ -1,12 +1,33 @@
 import SwiftUI
 
 struct MiniPlayerView: View {
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    @Environment(PlayerStore.self) private var player
+    let onExpand: () -> Void
 
-    let artworkTransitionID: String
-    let artworkTransitionNamespace: Namespace.ID
+    var body: some View {
+        if #available(iOS 26, *) {
+            AccessoryPlayer(onExpand: onExpand)
+        } else {
+            MiniPlayerContent(isInline: false, onExpand: onExpand)
+        }
+    }
+}
+
+@available(iOS 26, *)
+private struct AccessoryPlayer: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let onExpand: () -> Void
+
+    var body: some View {
+        MiniPlayerContent(isInline: placement == .inline, onExpand: onExpand)
+    }
+}
+
+struct MiniPlayerContent: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(PlayerStore.self) private var player
+    var replica = false
+    var titleShift: CGFloat = 0
+    let isInline: Bool
     let onExpand: () -> Void
 
     var body: some View {
@@ -14,12 +35,12 @@ struct MiniPlayerView: View {
             HStack(spacing: isInline ? 8 : 10) {
                 Button(action: onExpand) {
                     HStack(spacing: 8) {
-                        ArtworkImage(url: song.album?.artworkURL, cornerRadius: 6)
-                            .frame(width: 32, height: 32)
-                            .matchedTransitionSource(
-                                id: artworkTransitionID,
-                                in: artworkTransitionNamespace
-                            )
+                        if replica {
+                            Color.clear.frame(width: 32, height: 32)
+                        } else {
+                            ArtworkImage(url: song.album?.artworkURL, cornerRadius: 6, rowSize: 32)
+                                .frame(width: 32, height: 32)
+                        }
 
                         VStack(alignment: .leading, spacing: 0) {
                             PlayerMarquee(text: song.name)
@@ -31,6 +52,8 @@ struct MiniPlayerView: View {
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .offset(x: titleShift)
+                        .clipped()
                     }
                     .contentShape(.rect)
                 }
@@ -99,10 +122,6 @@ struct MiniPlayerView: View {
                 Task { await player.next() }
             }
         }
-    }
-
-    private var isInline: Bool {
-        placement == .inline
     }
 
     private var trackSwipeGesture: some Gesture {

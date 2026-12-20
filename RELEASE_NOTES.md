@@ -4,29 +4,20 @@
 
 ### 简体中文
 
-- iPad 侧栏可打开独立搜索页；拖动播放进度时切换布局会取消本次拖动，歌词栏为高亮和间奏动画留出空间。
-- iOS 支持 AirPlay 歌词延迟补偿。Apple Music 歌词可在外观设置中选用 MelismaKit。
-- QQ 主搜索不可用时会尝试同源歌曲建议，音源配置可从通用设置打开。
-- 在「设置 → 开发者选项」新增听歌时长同步诊断，可在正常听歌后对照本机上报和网易云听歌足迹的变化。
-- 设置搜索回到系统底部工具栏，可在滚动列表时搜索具体选项。
-- 关于页更新了标语、维护者和上游作者署名，并提供弦外官网入口。
+- 设置新增性能诊断与日志。支持本机记录、查看、标记和打包分享，提供两项播放对照实验。
+- 进度和独立音量拖动时改用白色分段轨道。系统音量保留设备控制，改用无圆点外观。
+- 调整播放位置保存、稳定曲长复查和歌词入场动画。
 
 ### English
 
-- Open Search from the iPad sidebar. Resizing cancels an active seek and the lyrics panel leaves room for highlights and interludes.
-- iOS compensates for AirPlay lyric latency. Choose MelismaKit in Apple Music lyrics appearance settings.
-- QQ song suggestions can recover unavailable search results. Open source configuration from General settings.
-- Open Listening Time Sync Diagnostics in Developer Options to compare playback submissions with changes in your NetEase listening footprint.
-- Search nested settings from the system bottom toolbar while browsing the list.
-- About now features a new tagline, maintainer and upstream author credits, and the Overtone website.
+- Settings now includes local performance monitoring, event markers, ZIP export and two playback experiments.
+- White segmented seek and gain tracks. System volume uses custom track images and a transparent thumb.
+- Revised position checkpoints, duration sampling and lyrics transitions.
 
 ## macOS
 
 ### 简体中文
 
-- 从艺人页查看、搜索完整歌曲和专辑目录，点歌手或专辑署名可打开对应页面。
-- 支持 AirPods 系统空间音频；Apple Music 歌词可选用 MelismaKit。菜单栏歌词按屏幕记住位置，并只显示主唱。
-- QQ 主搜索不可用时会尝试同源歌曲建议。
 - 增加了音乐库侧栏的「本地音乐」，可批量导入音频离线播放，也可扫描文件夹及其子目录，在原位置播放歌曲。再次扫描可更新曲库
 - 增加了本地歌词，可读取音频内嵌歌词或手动指定歌词文件，扫描的歌曲还会自动匹配同目录的同名歌词。LRC 随播放逐行高亮，TTML 支持逐词同步，TXT 可滚动阅读
 - 增加了自定义歌词源，支持通过 HTTPS 地址模板获取 LRC、TTML 或 JSON 歌词，并在歌词设置中切换来源
@@ -45,9 +36,6 @@
 
 ### English
 
-- Browse and search complete artist catalogs and open artists and albums from their credits.
-- Use system spatial audio with AirPods or select MelismaKit for lyrics. Menu bar lyrics remember each display’s placement and show the lead vocal.
-- QQ song suggestions can recover unavailable search results.
 - Added Local Music to the library sidebar. Import audio files for offline playback or scan a folder and its subfolders to play tracks in place. Rescan to update the library
 - Added local lyrics. Scanned tracks can use a matching lyrics file, and any local track can use embedded lyrics or a file you choose. LRC highlights by line, TTML supports word timing, and plain-text lyrics can be scrolled
 - Added custom lyrics sources that fetch LRC, TTML, or JSON lyrics using HTTPS URL templates. Switch sources in Lyrics settings

@@ -516,6 +516,11 @@ half4 appleMusicBackdropPinch(
     float pinchMix,
     float meshIndex
 ) {
+    // The settled cover uses the identity transform. Keep both meshes
+    // through every nonzero interpolation step, including reversed gestures.
+    if (pinchMix <= 0.0f) {
+        return layer.sample(position);
+    }
     float2 destination = position / size;
     bool usesWideMesh = size.x > size.y;
     uint meshPair = min(uint(max(meshIndex, 0.0f)), 4u);

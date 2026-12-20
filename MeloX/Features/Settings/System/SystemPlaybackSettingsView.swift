@@ -20,7 +20,6 @@ struct SystemPlaybackSettingsView: View {
                     "ui.settings.system_lyrics.enabled",
                     isOn: $settings.systemNowPlayingLyricsEnabled
                 )
-                .id("ui.settings.system_lyrics.enabled")
 
                 if settings.systemNowPlayingLyricsEnabled {
                     LabeledContent("ui.settings.system_lyrics.title_format") {
@@ -31,7 +30,6 @@ struct SystemPlaybackSettingsView: View {
                                     .systemNowPlayingLyricsTitleFormat
                         )
                     }
-                    .id("ui.settings.system_lyrics.title_format")
 
                     LabeledContent("ui.settings.system_lyrics.subtitle_format") {
                         formatField(
@@ -41,7 +39,6 @@ struct SystemPlaybackSettingsView: View {
                                     .systemNowPlayingLyricsSubtitleFormat
                         )
                     }
-                    .id("ui.settings.system_lyrics.subtitle_format")
                 }
             } header: {
                 Text("ui.settings.system_lyrics.now_playing.section")
@@ -54,7 +51,6 @@ struct SystemPlaybackSettingsView: View {
                     "ui.settings.lyrics_notification.title",
                     isOn: lyricsNotificationEnabledBinding
                 )
-                .id("ui.settings.lyrics_notification.title")
                 .disabled(
                     notifications.isRequestingAuthorization
                 )
@@ -89,7 +85,6 @@ struct SystemPlaybackSettingsView: View {
                     "ui.settings.live_activity.enabled_experimental",
                     isOn: $settings.lyricsLiveActivityEnabled
                 )
-                .id("ui.settings.live_activity.enabled_experimental")
 
                 if settings.lyricsLiveActivityEnabled {
                     NavigationLink {

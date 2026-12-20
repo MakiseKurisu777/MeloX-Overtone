@@ -16,10 +16,8 @@ struct ContentSettingsView: View {
                     Text("ui.region.korea").tag("KR")
                     Text("ui.region.japan").tag("JP")
                 }
-                .id("ui.settings.content.album_region")
 
                 Toggle("ui.settings.content.show_play_count", isOn: $settings.showPlayCount)
-                    .id("ui.settings.content.show_play_count")
             }
 
             Section {
@@ -28,7 +26,6 @@ struct ContentSettingsView: View {
                         Text(source.title).tag(source)
                     }
                 }
-                .id("ui.recognition.source")
                 Picker(
                     "ui.settings.content.recognition_duration",
                     selection: $recognition.duration
@@ -46,7 +43,6 @@ struct ContentSettingsView: View {
                         .tag(duration)
                     }
                 }
-                .id("ui.settings.content.recognition_duration")
             } header: {
                 Text("ui.settings.content.section.recognition")
             } footer: {

@@ -57,12 +57,12 @@ struct LibrarySongsView: View {
                             .foregroundStyle(.primary)
                     }
                 }
-                .sectionIndexLabel(section.title.isEmpty ? nil : section.title)
+                .adaptiveIndexLabel(section.title.isEmpty ? nil : section.title)
             }
         }
         .listStyle(.plain)
         .listSectionSpacing(4)
-        .listSectionIndexVisibility(sort == .added ? .hidden : .visible)
+        .adaptiveListIndex(index.sections.map(\.title), visible: sort != .added)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 LibraryFilterMenu(selection: $filter, allTitle: "ui.library.songs.filter.all",

@@ -2144,23 +2144,11 @@ struct DesktopLyricsScrollView: View {
             viewportMaskTopOpaqueY(for: viewportHeight)
                 + Self.viewportMaskTopContentClearance
         }
-        // The pretty-mode focus sits on the artwork center line. Music's
-        // 10-point first-row offset is measured from the selected line
-        // itself, so it must not also cap how far the first row can travel:
-        // without this leading room a song that just started pins its
-        // current line to the top of the viewport instead of the focus band.
-        let quotesSelectedLineTravel =
-            resolvedAppleMusicLyricsMotionProfile?.selectedLinePosition
-                .isCenter == true
-        let leadingFocusPadding: CGFloat = quotesSelectedLineTravel
-            ? viewportHeight * resolvedFocusPosition
-            : 0
         let topPadding: CGFloat = if let profile =
             resolvedAppleMusicLyricsMotionProfile {
             max(
                 CGFloat(profile.firstLineStartOffset),
-                leadingPreludeMaskPadding,
-                leadingFocusPadding
+                leadingPreludeMaskPadding
             )
         } else if compact {
             max(viewportHeight * resolvedFocusPosition, 44)

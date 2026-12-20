@@ -33,6 +33,9 @@ struct LibraryAlbumsView: View {
             ForEach(index.groups) { group in
                 Section {
                     if grid {
+                        #if CLARIA_PAD18
+                        PadLibraryRows(items: group.entries) { albumLink($0) }
+                        #else
                         ForEach(0..<((group.entries.count + 1) / 2), id: \.self) { row in
                             let offset = row * 2
                             HStack(alignment: .top, spacing: 12) {
@@ -47,6 +50,7 @@ struct LibraryAlbumsView: View {
                             .listRowInsets(.init(top: 4, leading: 20, bottom: 16, trailing: 20))
                             .listRowSeparator(.hidden)
                         }
+                        #endif
                     } else {
                         ForEach(group.entries) { albumLink($0) }
                     }
@@ -55,12 +59,12 @@ struct LibraryAlbumsView: View {
                         Text(group.title).font(.headline).foregroundStyle(.primary)
                     }
                 }
-                .sectionIndexLabel(group.title.isEmpty ? nil : group.title)
+                .adaptiveIndexLabel(group.title.isEmpty ? nil : group.title)
             }
         }
         .listStyle(.plain)
         .listSectionSpacing(4)
-        .listSectionIndexVisibility(sort == .added ? .hidden : .visible)
+        .adaptiveListIndex(index.groups.map(\.title), visible: sort != .added)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 LibraryFilterMenu(selection: $filter, allTitle: "ui.library.albums.all", allSymbol: "square.stack")
@@ -118,21 +122,21 @@ struct LibraryAlbumsView: View {
         if grid {
             Button { openMusicRoute(route) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    ArtworkImage(url: entry.album.artworkURL, cornerRadius: 7)
+                    ArtworkImage(url: entry.album.artworkURL, cornerRadius: PadStyle.cover)
+                        .musicMatchedTransitionSource(for: route)
                     details
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
             }
-            .musicMatchedTransitionSource(for: route)
         } else {
             NavigationLink(value: route) {
                 HStack(spacing: 12) {
                     ArtworkImage(url: entry.album.artworkURL, cornerRadius: 6).frame(width: 48, height: 48)
+                        .musicMatchedTransitionSource(for: route)
                     details
                 }
             }
-            .musicMatchedTransitionSource(for: route)
         }
     }
 

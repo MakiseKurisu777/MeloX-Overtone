@@ -72,8 +72,7 @@ struct DesktopNowPlayingVolumeControl: View {
     }
 
     private var volumeSymbol: String {
-        if currentVolume > 0.001, let icon = model.playbackVolume.bluetoothSymbol { return icon }
-        return switch currentVolume {
+        switch currentVolume {
         case ...0.001: "speaker.slash.fill"
         case ..<0.35: "speaker.wave.1.fill"
         case ..<0.7: "speaker.wave.2.fill"

@@ -7,11 +7,6 @@ nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     enum SelectedLinePosition: Equatable, Sendable {
         case top(Double)
         case center
-
-        var isCenter: Bool {
-            if case .center = self { return true }
-            return false
-        }
     }
 
     let firstLineStartOffset: Double

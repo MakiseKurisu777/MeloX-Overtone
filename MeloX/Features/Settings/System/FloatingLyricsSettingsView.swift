@@ -20,12 +20,10 @@ struct FloatingLyricsSettingsView: View {
                     "ui.settings.floating_lyrics.show_translation",
                     isOn: $preferences.showsTranslation
                 )
-                .id("ui.settings.floating_lyrics.show_translation")
                 Toggle(
                     "ui.settings.floating_lyrics.show_next",
                     isOn: $preferences.showsNextLine
                 )
-                .id("ui.settings.floating_lyrics.show_next")
 
                 VStack(alignment: .leading, spacing: 8) {
                     LabeledContent(
@@ -39,7 +37,6 @@ struct FloatingLyricsSettingsView: View {
                     )
                     .accessibilityLabel("ui.settings.floating_lyrics.text_size.accessibility")
                 }
-                .id("ui.settings.floating_lyrics.text_size")
             } header: {
                 Text("ui.common.display")
             } footer: {

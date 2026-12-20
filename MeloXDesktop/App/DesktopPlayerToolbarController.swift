@@ -1,104 +1,109 @@
 import AppKit
-import SwiftUI
 
-/// Keeps the navigation stack and its search field alive behind the expanded player.
-/// Both presentations use a unified system toolbar so AppKit positions the window buttons.
 @MainActor
-final class DesktopPlayerToolbarController: NSObject, NSToolbarDelegate {
-    private static let volume = NSToolbarItem.Identifier("Overtone.Player.Volume")
-
+final class DesktopPlayerToolbarController {
     private weak var window: NSWindow?
-    private let model: DesktopAppModel
-    private let openMiniPlayer: () -> Void
-    private var pageToolbar: NSToolbar?
-    private var pageTitleVisibility: NSWindow.TitleVisibility = .visible
+    private var transparentToolbarWindows: [ToolbarWindowAppearance] = []
+    private var windowUpdateObserver: NSObjectProtocol?
     private var isPlayerPresented = false
-    private var isInstalled = false
-    private lazy var playerToolbar: NSToolbar = {
-        let toolbar = NSToolbar(identifier: "Overtone.NowPlaying")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        return toolbar
-    }()
-
-    private lazy var leadingControls: NSTitlebarAccessoryViewController = {
-        let controller = NSTitlebarAccessoryViewController()
-        // A navigation toolbar item starts after the sidebar. This titlebar slot is next to the traffic lights.
-        controller.layoutAttribute = .left
-        let host = NSHostingView(rootView: DesktopNowPlayingWindowControls(
-            close: { [weak model] in model?.ui.isNowPlayingPresented = false },
-            openMiniPlayer: openMiniPlayer
-        )
-        .padding(.leading, 13)
-        .environment(\.colorScheme, .dark))
-        host.setFrameSize(host.fittingSize)
-        controller.view = host
-        return controller
-    }()
-
-    init(model: DesktopAppModel, openMiniPlayer: @escaping () -> Void) {
-        self.model = model
-        self.openMiniPlayer = openMiniPlayer
-    }
-
-    func attach(to window: NSWindow?) {
-        guard self.window !== window else { return }
-        detach()
-        self.window = window
-        synchronize()
-    }
+    private var isApplyingChange = false
 
     func update(isPlayerPresented: Bool) {
         self.isPlayerPresented = isPlayerPresented
         synchronize()
     }
 
+    func attach(to window: NSWindow?) {
+        guard self.window !== window else {
+            synchronize()
+            return
+        }
+        detach()
+        self.window = window
+        guard window != nil else { return }
+        windowUpdateObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didUpdateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window,
+                      let updatedWindow = notification.object as? NSWindow,
+                      updatedWindow === window || updatedWindow.parent === window else {
+                    return
+                }
+                self.synchronize()
+            }
+        }
+        synchronize()
+    }
+
     func detach() {
-        restorePageToolbar()
+        if let windowUpdateObserver {
+            NotificationCenter.default.removeObserver(windowUpdateObserver)
+        }
+        windowUpdateObserver = nil
+        restoreToolbarWindows()
         window = nil
     }
 
     private func synchronize() {
-        guard let window else { return }
-        if isPlayerPresented {
-            guard !isInstalled else { return }
-            pageToolbar = window.toolbar
-            pageTitleVisibility = window.titleVisibility
-            isInstalled = true
-            window.titleVisibility = .hidden
-            window.toolbar = playerToolbar
-            playerToolbar.isVisible = true
-            window.addTitlebarAccessoryViewController(leadingControls)
+        guard let window, !isApplyingChange else { return }
+        isApplyingChange = true
+        defer { isApplyingChange = false }
+
+        if isPlayerPresented, window.styleMask.contains(.fullScreen) {
+            makeToolbarWindowsTransparent(in: window)
         } else {
-            restorePageToolbar()
+            restoreToolbarWindows()
         }
     }
 
-    private func restorePageToolbar() {
-        guard let window, isInstalled else { return }
-        isInstalled = false
-        leadingControls.removeFromParent()
-        window.toolbar = pageToolbar
-        window.titleVisibility = pageTitleVisibility
-        pageToolbar = nil
+    private func makeToolbarWindowsTransparent(in window: NSWindow) {
+        // The native full-screen titlebar is a full-width, borderless child
+        // at the screen's top edge. Its internal background can still draw
+        // over a transparent window background. Keep its content transparent
+        // while AppKit animates the child window's own opacity on hover.
+        let topInset = NSStatusBar.system.thickness
+        for child in window.childWindows ?? [] {
+            let frame = child.frame
+            guard child.styleMask.isEmpty,
+                  abs(frame.minX - window.frame.minX) < 1,
+                  abs(frame.width - window.frame.width) < 1,
+                  frame.height <= topInset * 3,
+                  abs(frame.maxY - window.frame.maxY) <= topInset * 2,
+                  let contentView = child.contentView else {
+                continue
+            }
+            if !transparentToolbarWindows.contains(where: { $0.window === child }) {
+                transparentToolbarWindows.append(ToolbarWindowAppearance(
+                    window: child,
+                    contentView: contentView,
+                    contentAlphaValue: contentView.alphaValue,
+                    ignoresMouseEvents: child.ignoresMouseEvents
+                ))
+            }
+            if contentView.alphaValue != 0 {
+                contentView.alphaValue = 0
+            }
+            if !child.ignoresMouseEvents {
+                child.ignoresMouseEvents = true
+            }
+        }
     }
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.volume]
+    private func restoreToolbarWindows() {
+        for appearance in transparentToolbarWindows {
+            appearance.contentView?.alphaValue = appearance.contentAlphaValue
+            appearance.window?.ignoresMouseEvents = appearance.ignoresMouseEvents
+        }
+        transparentToolbarWindows.removeAll()
     }
 
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard identifier == Self.volume else { return nil }
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = L10n.string("ui.player.volume")
-        item.view = NSHostingView(rootView: DesktopNowPlayingVolumeControl()
-            .environment(model).environment(\.colorScheme, .dark))
-        item.isBordered = false
-        return item
+    private struct ToolbarWindowAppearance {
+        weak var window: NSWindow?
+        weak var contentView: NSView?
+        let contentAlphaValue: CGFloat
+        let ignoresMouseEvents: Bool
     }
 }

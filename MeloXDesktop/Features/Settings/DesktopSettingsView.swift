@@ -4,6 +4,7 @@ import SwiftUI
 struct DesktopSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DesktopAppModel.self) private var model
     @State private var selection: DesktopSettingsTab = .general
     @State private var showsResetConfirmation = false
@@ -14,8 +15,8 @@ struct DesktopSettingsView: View {
             TabView(selection: $selection) {
                 DesktopGeneralSettingsView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .tabItem { Label("ui.desktop.settings.tab.general", systemImage: "gearshape") }
-                .tag(DesktopSettingsTab.general)
+                    .tabItem { Label("ui.desktop.settings.tab.general", systemImage: "gearshape") }
+                    .tag(DesktopSettingsTab.general)
                 DesktopContentFeatureSettingsView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tabItem { Label("ui.desktop.settings.tab.features", systemImage: "switch.2") }
@@ -34,13 +35,8 @@ struct DesktopSettingsView: View {
                     .tag(DesktopSettingsTab.advanced)
             }
             .tabViewStyle(.automatic)
-            .toggleStyle(.switch)
+            .toggleStyle(.checkbox)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onChange(of: DesktopSettingsRoute.shared.requestID, initial: true) { _, _ in
-                if DesktopSettingsRoute.shared.destination == .menuBarLyrics {
-                    selection = .playback
-                }
-            }
 
             Divider()
 
@@ -49,10 +45,11 @@ struct DesktopSettingsView: View {
                     openWindow(id: "about")
                 } label: {
                     Image(systemName: "questionmark")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 24, height: 24)
                 }
                 .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
+                .clipShape(.circle)
                 .help(L10n.string("ui.desktop.commands.about_melox"))
 
                 Button("ui.desktop.settings.restore_defaults_ellipsis", role: .destructive) {
@@ -66,13 +63,17 @@ struct DesktopSettingsView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("ui.common.ok") { dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .tint(model.settings.accent.color)
+                    .tint(.red)
             }
-            .controlSize(.regular)
+            .controlSize(.large)
             .padding(.horizontal, 20)
             .frame(height: 58)
         }
-        .frame(width: Self.windowWidth, height: Self.windowHeight)
+        .frame(width: 650, height: selection.contentHeight)
+        .animation(
+            reduceMotion ? nil : .smooth(duration: 0.24),
+            value: selection
+        )
         .alert(
             L10n.string("ui.desktop.settings.restore_defaults.confirmation"),
             isPresented: $showsResetConfirmation
@@ -85,9 +86,6 @@ struct DesktopSettingsView: View {
             Text("ui.desktop.settings.restore_defaults.message")
         }
     }
-
-    private static let windowWidth: CGFloat = 700
-    private static let windowHeight: CGFloat = 700
 
     private func resetPlayerSettings() {
         guard !isResettingSettings else { return }
@@ -106,6 +104,16 @@ private enum DesktopSettingsTab: Hashable {
     case playback
     case files
     case advanced
+
+    var contentHeight: CGFloat {
+        switch self {
+        case .general: 570
+        case .features: 480
+        case .playback: 620
+        case .files: 620
+        case .advanced: 600
+        }
+    }
 }
 
 private struct DesktopPlaybackAndLyricsSettingsView: View {
@@ -132,11 +140,6 @@ private struct DesktopPlaybackAndLyricsSettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onChange(of: DesktopSettingsRoute.shared.requestID, initial: true) { _, _ in
-            if DesktopSettingsRoute.shared.destination == .menuBarLyrics {
-                page = .lyrics
-            }
-        }
     }
 
     private enum Page: Hashable {
@@ -146,8 +149,6 @@ private struct DesktopPlaybackAndLyricsSettingsView: View {
 }
 
 private struct DesktopGeneralSettingsView: View {
-    @State private var editingSource: MusicSourcePackage?
-    @AppStorage("motionArtworkEnabled") private var motionArtworkEnabled = true
     @Environment(DesktopAppModel.self) private var model
 
     var body: some View {
@@ -155,7 +156,7 @@ private struct DesktopGeneralSettingsView: View {
         @Bindable var recognition = model.settings.songRecognition
 
         Form {
-            Section {
+            Section("ui.settings.language.section") {
                 Picker(
                     "ui.settings.language.picker",
                     selection: Binding(
@@ -168,15 +169,12 @@ private struct DesktopGeneralSettingsView: View {
                             .tag(language)
                     }
                 }
-            } header: {
-                Text("ui.settings.language.section")
-            } footer: {
                 Text("ui.settings.language.footer")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            MusicSourceSettingsSection { editingSource = $0 }
+            MusicSourceSettingsSection()
 
             Section("ui.desktop.settings.appearance") {
                 Picker("ui.desktop.settings.appearance", selection: $settings.appearance) {
@@ -187,39 +185,10 @@ private struct DesktopGeneralSettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Picker("ui.settings.appearance.accent", selection: $settings.accent) {
-                    Text("ui.settings.appearance.classic").tag(AppAccent.classic)
-                    Text("ui.desktop.appearance.blue").tag(AppAccent.blue)
-                }
-
-                Picker("ui.settings.appearance.app_icon", selection: $settings.classicDockIcon) {
-                    Text("ui.settings.appearance.classic").tag(true)
-                    Text("ui.desktop.appearance.modern").tag(false)
-                }
-
-                Toggle("ui.desktop.appearance.motion", isOn: $motionArtworkEnabled)
-                Text("ui.desktop.appearance.dock_note").font(.caption).foregroundStyle(.secondary)
-            }
-
-            DisclosureGroup("ui.settings.home_layout.title") {
-                Section("ui.settings.home_layout.sections") {
-                    ForEach(settings.homeSectionOrder) { item in
-                        homeOrderRow(item.title, item: item, items: $settings.homeSectionOrder)
-                    }
-                }
-                Section("ui.settings.home_layout.quick_actions") {
-                    ForEach(settings.homeQuickActionOrder) { item in
-                        homeOrderRow(item.title, item: item, items: $settings.homeQuickActionOrder)
-                    }
-                }
-                Button("ui.settings.home_layout.reset") {
-                    settings.homeSectionOrder = HomeSection.defaultOrder
-                    settings.homeQuickActionOrder = DesktopHomeQuickAction.allCases
-                }
-            }
-            Section("ui.desktop.settings.content") {
                 Toggle("ui.settings.content.show_play_count", isOn: $settings.showPlayCount)
+            }
 
+            Section("ui.desktop.settings.content") {
                 Picker("ui.settings.content.album_region", selection: $settings.musicArea) {
                     Text("ui.category.all").tag("ALL")
                     Text("ui.category.chinese").tag("ZH")
@@ -229,12 +198,15 @@ private struct DesktopGeneralSettingsView: View {
                 }
             }
 
-            Section {
+            Section("ui.recognition.title") {
                 Picker("ui.desktop.recognition.source", selection: $recognition.audioSource) {
                     ForEach(SongRecognitionAudioSource.allCases) { source in
                         Label(source.title, systemImage: source.systemImage).tag(source)
                     }
                 }
+                Text(recognition.audioSource.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Picker("ui.settings.content.recognition_duration", selection: $recognition.duration) {
                     ForEach(SongRecognitionDuration.allCases) { duration in
                         Text(
@@ -247,10 +219,6 @@ private struct DesktopGeneralSettingsView: View {
                         .tag(duration)
                     }
                 }
-            } header: {
-                Text("ui.recognition.title")
-            } footer: {
-                Text(recognition.audioSource.detail)
             }
 
             Section("ui.desktop.settings.account") {
@@ -291,35 +259,14 @@ private struct DesktopGeneralSettingsView: View {
                 Toggle("ui.settings.playback.start_heart_mode", isOn: $settings.startsHeartModeOnLaunch)
             }
         }
-        .formStyle(.grouped)
-        .sheet(item: $editingSource) { package in
-            NavigationStack { MusicSourceEditor(package: package) }
-                .frame(minWidth: 420, minHeight: 380)
-        }
+        .formStyle(.columns)
+        .padding()
         .onChange(of: settings.musicArea) { _, _ in
             Task {
                 await model.home.load(force: true)
             }
         }
     }
-    private func homeOrderRow<Item: Equatable>(_ title: String, item: Item, items: Binding<[Item]>) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            if let index = items.wrappedValue.firstIndex(of: item) {
-                ForEach([-1, 1], id: \.self) { step in
-                    Button {
-                        items.wrappedValue.swapAt(index, index + step)
-                    } label: {
-                        Image(systemName: step < 0 ? "chevron.up" : "chevron.down")
-                    }
-                    .disabled(!items.wrappedValue.indices.contains(index + step))
-                    .accessibilityLabel(Text(step < 0 ? "ui.desktop.home.move_up" : "ui.desktop.home.move_down"))
-                }
-            }
-        }
-    }
-
 }
 
 private struct DesktopPlaybackSettingsView: View {
@@ -330,7 +277,9 @@ private struct DesktopPlaybackSettingsView: View {
         @Bindable var equalizer = model.settings.equalizer
         @Bindable var autoMix = model.settings.autoMix
 
-        Form {
+        GeometryReader { geometry in
+        ScrollView {
+            Form {
             Section("ui.desktop.settings.quality_controls") {
                 Picker("ui.player.playback_quality", selection: qualityBinding) {
                     ForEach(MusicQuality.allCases) { quality in
@@ -345,22 +294,25 @@ private struct DesktopPlaybackSettingsView: View {
                 Toggle("ui.settings.playback.previous_restarts", isOn: $settings.previousRestartsCurrentSong)
             }
 
-            Section {
+            Section("ui.desktop.settings.spatial_audio") {
                 Picker("ui.desktop.settings.mode", selection: $settings.spatialAudioMode) {
                     ForEach(SpatialAudioMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
-            } header: {
-                Text("ui.desktop.settings.spatial_audio")
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    SettingsNote(text: settings.spatialAudioMode.description)
-                    SettingsNote("ui.desktop.settings.spatial_audio.footer")
-                }
+                Text(settings.spatialAudioMode.description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("ui.desktop.settings.spatial_audio.footer")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Section {
+            Section("ui.player.now_playing") {
                 Picker("ui.settings.player_appearance.background_style", selection: $settings.playerBackgroundStyle) {
                     ForEach(PlayerBackgroundStyle.allCases) { style in
                         Text(style.title).tag(style)
@@ -382,38 +334,37 @@ private struct DesktopPlaybackSettingsView: View {
                 }
                 if settings.playerBackgroundStyle == .appleMusicBackdrop {
                     Picker(
+                        "ui.desktop.settings.background_quality",
                         selection: $settings.playerBackgroundRenderQuality
                     ) {
                         ForEach(PlayerBackgroundRenderQuality.allCases) { quality in
                             Text(quality.title).tag(quality)
                         }
-                    } label: {
-                        SettingsControlLabel(
-                            "ui.desktop.settings.background_quality",
-                            subtitle: settings.playerBackgroundRenderQuality.detail
-                        )
                     }
-                }
-            } header: {
-                Text("ui.player.now_playing")
-            } footer: {
-                if settings.playerBackgroundStyle == .appleMusicBackdrop {
-                    SettingsNote("ui.desktop.settings.apple_music_backdrop.footer")
-                }
-            }
-
-            Section {
-                Toggle("ui.settings.player_appearance.shrink_paused_artwork", isOn: $settings.shrinksPausedArtwork)
-                Toggle(
-                    isOn: $settings.rememberNowPlayingPage
-                ) {
-                    SettingsControlLabel(
-                        "ui.settings.playback.remember_page",
-                        subtitle: settings.rememberNowPlayingPage
-                            ? L10n.string("ui.desktop.settings.remember_page.enabled")
-                            : L10n.string("ui.desktop.settings.remember_page.disabled")
+                    Text(settings.playerBackgroundRenderQuality.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        "ui.desktop.settings.apple_music_backdrop.footer"
                     )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                Toggle("ui.settings.player_appearance.shrink_paused_artwork", isOn: $settings.shrinksPausedArtwork)
+                Toggle("ui.settings.playback.remember_page", isOn: $settings.rememberNowPlayingPage)
+                Text(
+                    settings.rememberNowPlayingPage
+                        ? L10n.string("ui.desktop.settings.remember_page.enabled")
+                        : L10n.string("ui.desktop.settings.remember_page.disabled")
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Picker("ui.settings.player_appearance.screen_awake", selection: $settings.playerScreenAwakeMode) {
                     ForEach(
                         PlayerScreenAwakeMode.allCases.filter {
@@ -423,24 +374,8 @@ private struct DesktopPlaybackSettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-            } header: {
-                Text("ui.settings.playback.section.behavior")
             }
 
-            Section("ui.settings.bluetooth_devices.title") {
-                let active = model.playbackVolume.bluetoothOutput
-                if let active {
-                    bluetoothPicker(id: active.id, name: active.name)
-                } else {
-                    Text("ui.settings.bluetooth_devices.empty").foregroundStyle(.secondary)
-                }
-                ForEach(settings.bluetoothDeviceMappings.keys.filter { $0 != active?.id }.sorted(), id: \.self) { id in
-                    if let mapping = settings.bluetoothDeviceMappings[id] {
-                        bluetoothPicker(id: id, name: mapping.name)
-                    }
-                }
-                Text("ui.settings.bluetooth_devices.footer").font(.caption).foregroundStyle(.secondary)
-            }
             Section("ui.settings.equalizer.title") {
                 Toggle("ui.settings.equalizer.enabled", isOn: $equalizer.isEnabled)
                 Picker(
@@ -521,8 +456,13 @@ private struct DesktopPlaybackSettingsView: View {
                     }
                 }
             }
+            }
+            .formStyle(.columns)
+            .frame(width: max(geometry.size.width - 32, 1), alignment: .leading)
+            .padding(16)
         }
-        .formStyle(.grouped)
+        .scrollIndicators(.automatic)
+        }
         .onChange(of: settings.playerVolumeControlMode) { _, _ in
             model.playbackVolume.applyControlMode()
         }
@@ -546,18 +486,6 @@ private struct DesktopPlaybackSettingsView: View {
             set: { model.player.selectPlaybackQuality($0) }
         )
     }
-    private func bluetoothPicker(id: String, name: String) -> some View {
-        Picker(name, selection: Binding<BluetoothDeviceType?>(
-            get: { model.settings.bluetoothDeviceMappings[id]?.type },
-            set: { type in
-                model.settings.bluetoothDeviceMappings[id] = type.map { BluetoothDeviceMapping(name: name, type: $0) }
-            }
-        )) {
-            Text("ui.settings.bluetooth_devices.automatic").tag(nil as BluetoothDeviceType?)
-            ForEach(BluetoothDeviceType.allCases) { type in Text(type.title).tag(Optional(type)) }
-        }
-    }
-
 }
 
 private struct DesktopFileSettingsView: View {
@@ -580,37 +508,25 @@ private struct DesktopFileSettingsView: View {
                 }
             }
 
-            Section {
+            Section("ui.common.download") {
                 LabeledContent("ui.desktop.settings.downloaded_songs") {
                     Text(model.downloads.downloads.count.formatted(.number.locale(L10n.locale)))
-                        .foregroundStyle(.secondary)
                 }
                 LabeledContent("ui.desktop.settings.download_directory") {
-                    HStack(spacing: 8) {
-                        Text(AppStorageLocations.downloadsDirectory().path)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .foregroundStyle(.secondary)
-                        Button("ui.desktop.settings.show_in_finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([
-                                AppStorageLocations.downloadsDirectory()
-                            ])
-                        }
-                        .buttonStyle(.borderless)
-                        .help("ui.desktop.settings.show_in_finder")
-                    }
+                    Text(AppStorageLocations.downloadsDirectory().path)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
                 }
-                SettingsActionRow(
-                    "ui.settings.storage.repair_downloads",
-                    subtitle: L10n.string("ui.settings.storage.repair_downloads.subtitle"),
-                    button: "ui.desktop.settings.button.repair"
-                ) {
+                Button("ui.desktop.settings.show_in_finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([
+                        AppStorageLocations.downloadsDirectory()
+                    ])
+                }
+                Button("ui.settings.storage.repair_downloads") {
                     _ = model.downloads.repairStorage()
                     Task { await refreshUsage() }
                 }
-            } header: {
-                Text("ui.common.download")
             }
 
             Section("ui.desktop.settings.automatic_cache") {
@@ -633,36 +549,24 @@ private struct DesktopFileSettingsView: View {
                 }
             }
 
-            Section {
-                SettingsActionRow(
-                    "ui.settings.storage.clear_network_cache",
-                    subtitle: L10n.string("ui.settings.storage.clear_network_cache.subtitle"),
-                    button: "ui.desktop.settings.button.clear"
-                ) {
+            Section("ui.desktop.settings.cleanup") {
+                Button("ui.settings.storage.clear_network_cache") {
                     StorageMaintenance.clearNetworkAndArtworkCaches()
                     Task { await refreshUsage() }
                 }
-                SettingsActionRow(
-                    "ui.settings.storage.clear_temporary_files",
-                    subtitle: L10n.string(
-                        model.downloads.activeDownloads.isEmpty
-                            ? "ui.settings.storage.clear_temporary_files.subtitle"
-                            : "ui.settings.storage.clear_temporary_files.subtitle.downloads"
-                    ),
-                    button: "ui.desktop.settings.button.clear"
-                ) {
+                Button("ui.settings.storage.clear_temporary_files") {
                     Task { await clearTemporaryFiles() }
                 }
                 .disabled(isWorking)
-            } header: {
-                Text("ui.desktop.settings.cleanup")
-            } footer: {
                 if let statusMessage {
-                    SettingsNote(text: statusMessage)
+                    Text(statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.columns)
+        .padding()
         .task { await refreshUsage() }
     }
 
@@ -703,7 +607,6 @@ private struct DesktopAdvancedSettingsView: View {
             }
 
             Section("ui.desktop.settings.player_debug") {
-                PlaybackSyncDiagnosticsButton(api: model.api, settings: settings)
                 Toggle("ui.settings.developer.beatnet_panel", isOn: $settings.beatNetDebugEnabled)
                 Slider(
                     value: $settings.playerBackgroundBlur,
@@ -719,60 +622,35 @@ private struct DesktopAdvancedSettingsView: View {
                 )
             }
 
-            Section {
-                SettingsActionRow(
-                    "ui.desktop.settings.show_onboarding_again",
-                    button: "ui.desktop.settings.button.show"
-                ) {
+            Section("ui.desktop.settings.maintenance") {
+                Button("ui.desktop.settings.show_onboarding_again") {
                     settings.hasCompletedOnboarding = false
                     model.ui.sheet = .onboarding
                 }
-                SettingsActionRow(
-                    "ui.desktop.settings.refresh_all_content",
-                    button: "ui.common.refresh"
-                ) {
-                    Task { await model.refreshAll() }
-                }
-                SettingsActionRow(
-                    "ui.settings.storage.optimize_database".isEmpty ? "" : "ui.settings.storage.optimize_database",
-                    subtitle: L10n.string("ui.settings.storage.optimize_database.subtitle"),
-                    button: "ui.desktop.settings.button.optimize"
-                ) {
+                Button("ui.settings.storage.optimize_database") {
                     model.downloads.optimizeStorageDatabase()
                 }
-                SettingsActionRow(
-                    "ui.settings.storage.reset_cache_history",
-                    subtitle: L10n.string("ui.settings.storage.reset_cache_history.subtitle"),
-                    button: "ui.desktop.settings.button.reset"
-                ) {
+                Button("ui.settings.storage.reset_cache_history") {
                     model.downloads.resetAutomaticCacheHistory()
                 }
-            } header: {
-                Text("ui.desktop.settings.maintenance")
+                Button("ui.desktop.settings.refresh_all_content") {
+                    Task { await model.refreshAll() }
+                }
             }
 
-            Section {
-                // Signed in: the note and the logout action share one row.
-                // Signed out: only the note remains, as the section footer.
+            Section("ui.desktop.settings.privacy") {
+                Text("ui.desktop.settings.privacy.message")
+                    .foregroundStyle(.secondary)
                 if model.library.isLoggedIn {
-                    HStack(spacing: 12) {
-                        SettingsNote("ui.desktop.settings.privacy.message")
-                        Spacer(minLength: 0)
-                        Button("ui.settings.account.logout", role: .destructive) {
-                            model.logOut()
-                            Task { await NeteaseWebCookieStore.clear() }
-                        }
+                    Button("ui.settings.account.logout", role: .destructive) {
+                        model.logOut()
+                        Task { await DesktopNeteaseCookieStore.clear() }
                     }
-                }
-            } header: {
-                Text("ui.desktop.settings.privacy")
-            } footer: {
-                if !model.library.isLoggedIn {
-                    SettingsNote("ui.desktop.settings.privacy.message")
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.columns)
+        .padding()
         .onChange(of: settings.systemNowPlayingLyricsEnabled) { _, _ in
             model.player.applySystemNowPlayingLyricsPreference()
         }

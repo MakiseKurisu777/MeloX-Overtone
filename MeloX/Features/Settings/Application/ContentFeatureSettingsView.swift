@@ -19,7 +19,6 @@ struct ContentFeatureSettingsView: View {
                         Image(systemName: "speaker.wave.2")
                     }
                 }
-                .id("ui.settings.background_mix.always.title")
             } header: {
                 Text("ui.settings.background_mix.title")
             }

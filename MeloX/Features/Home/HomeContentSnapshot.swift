@@ -6,7 +6,6 @@ struct HomeContentSnapshot: Codable {
     let fallbacks: [HomeRecommendationSlot: HomeRecommendationFallback]
 
     var dailySongs: [Song]?
-    var newAlbums: [Album]?
     var refreshedAt: Date?
 
     static func cacheKey(musicArea: String) -> String {

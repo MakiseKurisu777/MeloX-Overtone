@@ -18,7 +18,8 @@ struct ArtistDetailView: View {
     @State private var albums: [Album] = []
     @State private var phase: LoadingPhase = .loading
     @State private var reloadToken = 0
-    @State private var artworkAssets: ArtworkDetailAssets?
+    @State private var artworkPalette: ArtworkDetailPalette?
+    @State private var blurredBackdropImage: CGImage?
     @State private var showsArtistInfo = false
 
     var body: some View {
@@ -39,7 +40,7 @@ struct ArtistDetailView: View {
                         songs: songs,
                         albums: albums,
                         palette: resolvedPalette,
-                        blurredBackdropImage: artworkAssets?.blurredBackdropImage,
+                        blurredBackdropImage: blurredBackdropImage,
                         isFollowed: isFollowed,
                         isChangingFollowState: isChangingFollowState,
                         canFollow: library.isLoggedIn,
@@ -87,14 +88,14 @@ struct ArtistDetailView: View {
     }
 
     private var heroArtworkURL: URL? {
-        artist?.artworkURL
-            ?? headInfo?.avatarURL
+        headInfo?.avatarURL
             ?? headInfo?.heroArtworkURL
+            ?? artist?.artworkURL
             ?? artist?.heroArtworkURL
     }
 
     private var resolvedPalette: ArtworkDetailPalette {
-        artworkAssets?.palette.collectionPalette(for: systemColorScheme)
+        artworkPalette?.collectionPalette(for: systemColorScheme)
             ?? .fallback(prefersDarkAppearance: systemColorScheme == .dark)
     }
 
@@ -120,7 +121,6 @@ struct ArtistDetailView: View {
                 ShareLink(item: shareURL) {
                     MusicToolbarSymbol(systemName: "square.and.arrow.up")
                 }
-                .tint(.primary)
                 .accessibilityLabel("ui.artist.share")
             }
 
@@ -169,10 +169,9 @@ struct ArtistDetailView: View {
             } label: {
                 MusicToolbarSymbol(systemName: "ellipsis")
             }
-            .tint(.primary)
             .accessibilityLabel("ui.common.more")
         }
-        .sharedBackgroundVisibility(.visible)
+        .adaptiveToolbarBackground()
     }
 
     private func handlePlayTap() {
@@ -225,16 +224,20 @@ struct ArtistDetailView: View {
     }
 
     private func loadArtworkAssets() async {
-        let url = heroArtworkURL
-        artworkAssets = ArtworkAccentColorProvider.cachedDetailAssets(for: url)
-        guard let url, artworkAssets == nil else { return }
+        guard let url = heroArtworkURL else { return }
+        if let cached = ArtworkAccentColorProvider.cachedDetailAssets(for: url) {
+            artworkPalette = cached.palette
+            blurredBackdropImage = cached.blurredBackdropImage
+            return
+        }
         let loadedAssets = await ArtworkAccentColorProvider.shared.detailAssets(
             for: url,
             fallbackPrefersDarkAppearance: systemColorScheme == .dark
         )
         guard !Task.isCancelled else { return }
         withAnimation(artworkTransitionAnimation) {
-            artworkAssets = loadedAssets
+            artworkPalette = loadedAssets.palette
+            blurredBackdropImage = loadedAssets.blurredBackdropImage
         }
     }
 }

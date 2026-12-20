@@ -78,25 +78,6 @@ extension NeteaseAPI {
             .filter { $0.id > 0 }
     }
 
-    func recommendedPodcastPrograms(
-        limit: Int = 12
-    ) async throws -> [PodcastProgram] {
-        // Mirrors @neteaseapireborn/api/module/program_recommend.js.
-        let response: HomeRecommendedProgramsResponse =
-            try await homeCompatibleWeapi(
-                "/api/program/recommend/v1",
-                data: [
-                    "limit": min(max(limit, 1), 50),
-                    "offset": 0,
-                ]
-            )
-        try validate(
-            responseCode: response.code,
-            message: response.message
-        )
-        return response.programs.filter { $0.id > 0 }
-    }
-
     func personalFM(
         mode: PersonalFMMode = .explore,
         limit: Int = 30
@@ -107,8 +88,7 @@ extension NeteaseAPI {
             data: [
                 "mode": mode.rawValue,
                 "limit": min(max(limit, 1), 50),
-            ],
-            authenticated: true
+            ]
         )
         guard response.code == 200 else {
             throw APIError.server(

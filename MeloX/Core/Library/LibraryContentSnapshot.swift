@@ -11,10 +11,6 @@ struct LibraryContentSnapshot: Codable {
     let favoritePlaylists: [Playlist]
     let favoriteAlbums: [Album]
     let favoriteArtists: [Artist]
-    let subscribedPodcasts: [Podcast]
-    let subscribedPodcastTotalCount: Int
-    let subscribedPodcastsNextOffset: Int
-    let hasMoreSubscribedPodcasts: Bool
     let recentSongs: [Song]
     let likedPlaylistID: Int?
     var favoriteAddedDates: [Int: Date]?

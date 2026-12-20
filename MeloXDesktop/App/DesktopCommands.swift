@@ -65,7 +65,6 @@ private struct DesktopPlaybackCommands: Commands {
             Divider()
 
             Button("ui.desktop.commands.show_lyrics") { model.ui.toggleInspector(.lyrics) }
-                .disabled(model.ui.inspector != .lyrics && model.lyrics.availability(for: model.player.currentSong) != .available)
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             Button("ui.desktop.commands.show_queue") { model.ui.toggleInspector(.queue) }
                 .keyboardShortcut("q", modifiers: [.command, .shift])

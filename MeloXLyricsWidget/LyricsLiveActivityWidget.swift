@@ -52,49 +52,23 @@ struct LyricsLiveActivityWidget: Widget {
     private func lockScreenContent(
         _ state: LyricsLiveActivityAttributes.ContentState
     ) -> some View {
-        HStack(spacing: 14) {
-            artwork(state, size: 54)
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(state.title)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(state.songTitle ?? state.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .opacity(state.currentLyric == nil ? 1 : 0.72)
+            if let lyric = state.currentLyric, !lyric.isEmpty {
+                Text(lyric)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .lineLimit(2).minimumScaleFactor(0.85)
                     .contentTransition(.opacity)
-
-                if state.presentation.showsNextLyric,
-                   let nextLyric = visibleNextLyric(in: state) {
-                    Text(nextLyric)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 8) {
-                    Text(state.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    Image(
-                        systemName: state.isPlaying
-                            ? "play.fill"
-                            : "pause.fill"
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.72))
-                }
-
-                if state.presentation.showsProgress {
-                    playbackProgress(state)
-                        .tint(.red)
-                }
             }
         }
-        .padding(16)
-        .animation(.smooth(duration: 0.35), value: state.title)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .privacySensitive()
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .animation(.smooth(duration: 0.3), value: state.currentLyric)
     }
 
     private func expandedContent(
@@ -124,10 +98,11 @@ struct LyricsLiveActivityWidget: Widget {
 
                 if state.presentation.showsProgress {
                     playbackProgress(state)
-                        .frame(width: 76)
+                        .labelsHidden().frame(width: 76)
                         .tint(.red)
                 }
             }
+            MusicControls(playing: state.isPlaying, includeSeek: state.duration > 0, size: 31)
         }
         .padding(.horizontal, 4)
         .animation(.smooth(duration: 0.35), value: state.title)

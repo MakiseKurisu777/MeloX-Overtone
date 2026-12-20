@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
@@ -15,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDisplayName</key>
-	<string>Overtone</string>
+	<string>Claria</string>
 	<key>CFBundleName</key>
-	<string>Overtone</string>
+	<string>Claria</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
@@ -30,6 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>overtone</string>
+				<string>claria-player</string>
 			</array>
 		</dict>
 	</array>
@@ -49,9 +48,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Overtone uses the microphone to identify nearby music on this device.</string>
+	<string>Claria uses the microphone to identify nearby music on this device.</string>
 	<key>NSSiriUsageDescription</key>
-	<string>Overtone shares playback activity with Siri to suggest resuming your music or podcasts.</string>
+	<string>Claria shares playback activity with Siri to suggest resuming your music.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

@@ -13,7 +13,11 @@ struct CreatePlaylistButton: View {
                 PlaylistCreationSheet { name, isPrivate in
                     try await library.createPlaylist(name: name, isPrivate: isPrivate)
                 }
+                #if CLARIA_PAD18
+                .presentationDetents([.medium, .large])
+                #else
                 .presentationDetents([.medium])
+                #endif
             }
     }
 }
@@ -71,6 +75,7 @@ struct PlaylistCreationSheet: View {
     }
 
     private func save() async {
+        guard !isSaving else { return }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }

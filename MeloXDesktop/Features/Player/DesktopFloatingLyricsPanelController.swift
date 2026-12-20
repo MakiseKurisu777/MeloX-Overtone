@@ -73,6 +73,6 @@ private struct DesktopFloatingLyricsPanelContent: View {
             .environment(model)
             .environment(\.locale, model.settings.appLanguage.locale)
             .preferredColorScheme(model.settings.appearance.preferredColorScheme)
-            .tint(model.settings.accent.color)
+            .tint(.red)
     }
 }

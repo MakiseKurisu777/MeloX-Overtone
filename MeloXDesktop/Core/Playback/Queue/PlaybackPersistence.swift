@@ -7,7 +7,6 @@ struct PlaybackSnapshot: Codable {
     let repeatMode: String
     let isShuffled: Bool
     let shuffledOrder: [Int]
-    var albumTrackCount: Int? = nil
     let volume: Double
     let historySourceID: Int?
     let heartModeEnabled: Bool?
