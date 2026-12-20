@@ -24,6 +24,9 @@ concurrency:
 jobs:
   select_run:
     name: Select release platforms / 选择发版平台
+    # Claria Pad18 fork publishes manually built iPadOS 18 IPA via Releases;
+    # upstream automated builds target the upstream configuration.
+    if: github.repository == 'AritxOnly/MeloX-Overtone'
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.decision.outputs.should_build }}
